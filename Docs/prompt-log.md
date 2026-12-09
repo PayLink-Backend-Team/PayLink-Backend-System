@@ -18,6 +18,8 @@ This log documents interactions with AI tools throughout Phase 1 (Requirements, 
 | 2026-11-23 | Mohamed Salah | DevOps | ChatGPT – GPT-6 | DEV-P03 | Designed the Docker environment for FastAPI and Microsoft SQL Server 2025 using Dockerfile and Docker Compose, including persistent storage, health checks, and non-root execution. | Accepted – The Docker image built successfully, SQL Server became healthy, and the FastAPI container started successfully. |
 | 2026-11-23 | Mohamed Salah | DevOps / Security | ChatGPT – GPT-6 | DEV-P04 | Reviewed Dockerfile security warnings and Docker Scout vulnerability findings, then evaluated base-image updates, package upgrades, and non-root execution. | Fixed – The initial recommendation suggested that updating the base image and system packages would address the vulnerability findings. Docker Scout still reported 14 high vulnerabilities in the selected base image. The assessment was corrected to distinguish fixable vulnerabilities from those without an available fix and to require scanning the final application image before claiming remediation. |
 | 2026-11-23 | Mohamed Salah | DevOps / CI-CD | ChatGPT – GPT-6 | DEV-P05 | Generated a GitHub Actions CI workflow to install Python dependencies, run Ruff linting, execute Pytest, and build the Docker image on repository updates. | Accepted – The workflow was created with separate quality-checking steps. Local linting, testing, and Docker build checks passed. The remote GitHub Actions result remained pending at the time of logging. |
+| **2026-12-09** | Hady | Phase 2 – Product & Core DB (TDD) | Google Gemini (Antigravity) | PROD-P01 | Generated the 16-table SQLAlchemy ERD models, Alembic initial migration, and `accounts_wallet` module with 7 endpoints following Red-Green-Refactor TDD. | **Fixed** – `pytest` initially lacked a local `pyproject.toml` inside `PayLink-Backend-System`, and `app/main.py` needed to preserve `{"status": "healthy"}` on `GET /health` for `Test/test_main.py`. Added `pyproject.toml` with `pythonpath = ["."]` and kept the `/health` contract intact (95.48% coverage). |
+| **2026-12-09** | Hady | Phase 2 – Endpoints, Fraud & Patterns (TDD) | Google Gemini (Antigravity) | PROD-P02 | Implemented Biller Catalog, Admin runtime config & daily reports, Support ops, Fees Strategy, Fraud Chain (with Velocity rule), Payment State Machine, Concurrency Lock, and CSV Reconciliation (25 REST endpoints total). | **Fixed** – In the initial AI implementation of `FraudService.validate_payment`, the velocity query counted recent `payments` rows *after* inserting the current `INITIATED` payment without excluding `current_payment_id`, causing the 5th payment to be rejected instead of the 6th. Fixed by filtering `Payment.id != current_payment_id`; all 17 tests pass (88.07% coverage). |
 ---
 
 ## Detailed Prompts
@@ -481,3 +483,38 @@ Act as a Senior DevOps Engineer. Create a GitHub Actions Continuous Integration 
 **Expected result:**
 
 A CI pipeline that automatically checks code quality, executes tests, and verifies that the Docker image can be built before changes are merged into the main branch.
+
+---
+
+### PROD-P01 – Core 16-Table ERD Models, Alembic Migration, and Accounts/Wallet Module (TDD)
+**Role:** Senior Fintech Backend Engineer (Python / FastAPI / SQLAlchemy).
+
+**Context:**
+We are implementing Phase 2 of PayLink inside `PayLink-Backend-System`, strictly following our Phase 1 database ERD (`Docs/design/database-erd.mmd`) and requirements (`Docs/Requirements.md`).
+
+**Constraints:**
+1. Follow Test-Driven Development (TDD): write failing pytest tests first, then implementation, then refactoring.
+2. Implement all 16 relational tables from our ERD with Alembic migrations stored in `alembic/`.
+3. Never use `float` for money; use `Decimal` / `Numeric(12, 2)` everywhere.
+4. Implement dual-balance wallets (`available_balance` and `held_balance`), double-entry immutable `ledger_entries`, row-level locking (`with_for_update()` on non-SQLite), and `audit_logs` on every money movement and KYC change.
+5. Preserve `GET /health` returning `{"status": "healthy"}` so existing Phase 1 tests pass.
+
+**Output Format:**
+Python modules + pytest test suite (`Test/test_accounts_wallet.py`) passing `ruff check` and `pytest --cov=app`.
+
+---
+
+### PROD-P02 – 20+ REST Endpoints, Fees Strategy, Fraud Velocity Rule, and Concurrency Locking (TDD)
+**Role:** Principal Distributed Systems & Payments Architect.
+
+**Context:**
+Continuing PayLink Phase 2 (`feature/users-kyc-endpoints`), we need to expand the Modular Monolith to at least 20 OpenAPI-documented REST endpoints covering Biller Catalog, Admin runtime configuration and daily reports, Support operations (search history, block/unblock, manual refund approval, audit logs), Fees Strategy, Fraud Chain of Responsibility, Payment State Machine, and CSV Reconciliation.
+
+**Constraints:**
+1. Follow TDD (Red -> Green -> Refactor commits) for Biller/Admin/Support and Payments/Fraud/Fees.
+2. Apply Design Patterns: Strategy (Fixed, Percentage, Tiered, Promotional fees + 40% agent commission), Chain of Responsibility (AccountBlocked -> SingleLimit 5-10k -> DailyLimit 5k/30k -> Velocity >5 payments in 60s blocks account for 10 mins), and State Machine (Section 2.5 transitions only).
+3. Handle Hard Case #1 (Idempotency-Key returns original payment without double charge), Hard Case #4 (concurrent payments on the same wallet never produce negative balance), and Hard Case #7 (nightly CSV reconciliation flags status mismatches).
+4. All code must pass `ruff check` and achieve >= 70% coverage.
+
+**Output Format:**
+Modular FastAPI routers, services, schemas, and pytest tests in `Test/test_admin_support.py`, `Test/test_payments_fraud_fees.py`, and `Test/test_reconciliation_and_openapi.py`.

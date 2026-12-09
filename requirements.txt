@@ -1,5 +1,10 @@
 fastapi
 uvicorn[standard]
+sqlalchemy
+alembic
+pydantic-settings
+pyodbc
 pytest
-httpx2
+pytest-cov
+httpx
 ruff
