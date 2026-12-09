@@ -103,3 +103,39 @@ def test_wallet_top_up_ledger_and_invariant(client):
     inv = client.get(f"/api/v1/wallets/{wallet_id}/verify-ledger")
     assert inv.status_code == 200
     assert inv.json()["ledger_invariant_valid"] is True
+
+
+def test_hold_capture_and_release_preserve_ledger_invariant(db_session):
+    import pytest
+
+    from app.modules.accounts_wallet.service import AccountsWalletService, InsufficientFundsError
+
+    service = AccountsWalletService(db_session)
+    account = service.register_account("29901011234568", "+201001234568", "ali@example.com")
+    wallet = account.wallet
+    service.top_up(wallet.id, Decimal("400.00"), "TOP-HOLD-01")
+
+    # Insufficient funds check
+    with pytest.raises(InsufficientFundsError):
+        service.hold_funds(wallet.id, "pay-fail", Decimal("500.00"))
+
+    # Hold and release
+    service.hold_funds(wallet.id, "pay-rel", Decimal("150.00"))
+    assert service.get_wallet(wallet.id).held_balance == Decimal("150.00")
+    service.release_hold(wallet.id, "pay-rel")
+    assert service.get_wallet(wallet.id).available_balance == Decimal("400.00")
+    assert service.verify_ledger_invariant(wallet.id) is True
+
+    # Hold and capture
+    service.hold_funds(wallet.id, "pay-cap", Decimal("100.00"))
+    service.capture_hold(wallet.id, "pay-cap", "CAP-01")
+    assert service.get_wallet(wallet.id).available_balance == Decimal("300.00")
+    assert service.get_wallet(wallet.id).held_balance == Decimal("0.00")
+    assert service.verify_ledger_invariant(wallet.id) is True
+
+
+def test_not_found_endpoints_return_404(client):
+    assert client.get("/api/v1/accounts/missing-id").status_code == 404
+    assert client.post("/api/v1/accounts/missing-id/upgrade-kyc").status_code == 404
+    assert client.get("/api/v1/wallets/missing-id").status_code == 404
+    assert client.get("/api/v1/wallets/missing-id/verify-ledger").status_code == 404

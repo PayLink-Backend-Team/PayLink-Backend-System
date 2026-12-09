@@ -79,7 +79,9 @@ class AccountsWalletService:
             .first()
         )
         if existing:
-            raise AccountConflictError("Account with given national_id, phone_number, or email already exists")
+            raise AccountConflictError(
+                "Account with given national_id, phone_number, or email already exists"
+            )
 
         account = Account(
             national_id=national_id,
@@ -170,7 +172,10 @@ class AccountsWalletService:
             entity_name="WALLETS",
             entity_id=wallet.id,
             old_values={"available_balance": str(old_balance)},
-            new_values={"available_balance": str(wallet.available_balance), "ref": transaction_reference},
+            new_values={
+                "available_balance": str(wallet.available_balance),
+                "ref": transaction_reference,
+            },
         )
         self.db.commit()
         self.db.refresh(wallet)
@@ -200,9 +205,13 @@ class AccountsWalletService:
         self.db.refresh(hold)
         return hold
 
-    def capture_hold(self, wallet_id: str, payment_id: str, transaction_reference: str) -> LedgerEntry:
+    def capture_hold(
+        self, wallet_id: str, payment_id: str, transaction_reference: str
+    ) -> LedgerEntry:
         wallet = self._lock_wallet(wallet_id)
-        hold = self.db.query(Hold).filter(Hold.payment_id == payment_id, Hold.status == "HELD").first()
+        hold = (
+            self.db.query(Hold).filter(Hold.payment_id == payment_id, Hold.status == "HELD").first()
+        )
         if not hold or wallet.held_balance < hold.amount:
             raise InvalidAmountError("Active hold not found for capture")
 
@@ -233,7 +242,9 @@ class AccountsWalletService:
 
     def release_hold(self, wallet_id: str, payment_id: str) -> Hold:
         wallet = self._lock_wallet(wallet_id)
-        hold = self.db.query(Hold).filter(Hold.payment_id == payment_id, Hold.status == "HELD").first()
+        hold = (
+            self.db.query(Hold).filter(Hold.payment_id == payment_id, Hold.status == "HELD").first()
+        )
         if not hold or wallet.held_balance < hold.amount:
             raise InvalidAmountError("Active hold not found for release")
 

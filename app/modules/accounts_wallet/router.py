@@ -24,7 +24,9 @@ accounts_router = APIRouter(prefix="/accounts", tags=["Accounts & KYC"])
 wallets_router = APIRouter(prefix="/wallets", tags=["Wallets & Ledger"])
 
 
-@accounts_router.post("/register", response_model=AccountResponse, status_code=status.HTTP_201_CREATED)
+@accounts_router.post(
+    "/register", response_model=AccountResponse, status_code=status.HTTP_201_CREATED
+)
 def register_account(payload: AccountRegisterRequest, db: Session = Depends(get_db)):
     service = AccountsWalletService(db)
     try:
@@ -97,6 +99,9 @@ def get_wallet_ledger(wallet_id: str, limit: int = 50, db: Session = Depends(get
 def verify_wallet_ledger(wallet_id: str, db: Session = Depends(get_db)):
     service = AccountsWalletService(db)
     try:
-        return {"wallet_id": wallet_id, "ledger_invariant_valid": service.verify_ledger_invariant(wallet_id)}
+        return {
+            "wallet_id": wallet_id,
+            "ledger_invariant_valid": service.verify_ledger_invariant(wallet_id),
+        }
     except WalletNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))

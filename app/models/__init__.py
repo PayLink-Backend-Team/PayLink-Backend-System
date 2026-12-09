@@ -24,14 +24,18 @@ class Account(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
-    wallet = relationship("Wallet", back_populates="account", uselist=False, cascade="all, delete-orphan")
+    wallet = relationship(
+        "Wallet", back_populates="account", uselist=False, cascade="all, delete-orphan"
+    )
 
 
 class Wallet(Base):
     __tablename__ = "wallets"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    account_id = Column(String(36), ForeignKey("accounts.id", ondelete="CASCADE"), unique=True, nullable=False)
+    account_id = Column(
+        String(36), ForeignKey("accounts.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
     currency = Column(String(3), nullable=False, default="EGP")
     available_balance = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     held_balance = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
@@ -39,7 +43,9 @@ class Wallet(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     account = relationship("Account", back_populates="wallet")
-    ledger_entries = relationship("LedgerEntry", back_populates="wallet", cascade="all, delete-orphan")
+    ledger_entries = relationship(
+        "LedgerEntry", back_populates="wallet", cascade="all, delete-orphan"
+    )
     holds = relationship("Hold", back_populates="wallet", cascade="all, delete-orphan")
 
 
@@ -47,8 +53,12 @@ class LedgerEntry(Base):
     __tablename__ = "ledger_entries"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    wallet_id = Column(String(36), ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False, index=True)
-    payment_id = Column(String(36), ForeignKey("payments.id", ondelete="SET NULL"), nullable=True, index=True)
+    wallet_id = Column(
+        String(36), ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    payment_id = Column(
+        String(36), ForeignKey("payments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     transaction_reference = Column(String(64), unique=True, nullable=False, index=True)
     direction = Column(String(16), nullable=False)  # CREDIT or DEBIT
     amount = Column(Numeric(12, 2), nullable=False)
@@ -63,8 +73,12 @@ class Hold(Base):
     __tablename__ = "holds"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    wallet_id = Column(String(36), ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False, index=True)
-    payment_id = Column(String(36), ForeignKey("payments.id", ondelete="CASCADE"), unique=True, nullable=False)
+    wallet_id = Column(
+        String(36), ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    payment_id = Column(
+        String(36), ForeignKey("payments.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
     amount = Column(Numeric(12, 2), nullable=False)
     status = Column(String(20), nullable=False, default="HELD")  # HELD, CAPTURED, RELEASED
     expires_at = Column(DateTime, nullable=True)
@@ -91,7 +105,9 @@ class BillerService(Base):
     __tablename__ = "biller_services"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    biller_id = Column(String(36), ForeignKey("billers.id", ondelete="CASCADE"), nullable=False, index=True)
+    biller_id = Column(
+        String(36), ForeignKey("billers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     service_code = Column(String(32), unique=True, nullable=False, index=True)
     name = Column(String(100), nullable=False)
     min_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("5.00"))
@@ -100,14 +116,21 @@ class BillerService(Base):
     is_active = Column(Boolean, nullable=False, default=True)
 
     biller = relationship("Biller", back_populates="services")
-    fee_configuration = relationship("FeeConfiguration", back_populates="biller_service", uselist=False)
+    fee_configuration = relationship(
+        "FeeConfiguration", back_populates="biller_service", uselist=False
+    )
 
 
 class FeeConfiguration(Base):
     __tablename__ = "fee_configurations"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    biller_service_id = Column(String(36), ForeignKey("biller_services.id", ondelete="CASCADE"), unique=True, nullable=False)
+    biller_service_id = Column(
+        String(36),
+        ForeignKey("biller_services.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
     fee_type = Column(String(20), nullable=False)  # FIXED, PERCENTAGE, TIERED
     base_amount = Column(Numeric(12, 2), nullable=True)
     percentage_rate = Column(Numeric(5, 4), nullable=True)
@@ -116,14 +139,18 @@ class FeeConfiguration(Base):
     promo_end_date = Column(DateTime, nullable=True)
 
     biller_service = relationship("BillerService", back_populates="fee_configuration")
-    tiers = relationship("FeeTier", back_populates="fee_configuration", cascade="all, delete-orphan")
+    tiers = relationship(
+        "FeeTier", back_populates="fee_configuration", cascade="all, delete-orphan"
+    )
 
 
 class FeeTier(Base):
     __tablename__ = "fee_tiers"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    fee_configuration_id = Column(String(36), ForeignKey("fee_configurations.id", ondelete="CASCADE"), nullable=False)
+    fee_configuration_id = Column(
+        String(36), ForeignKey("fee_configurations.id", ondelete="CASCADE"), nullable=False
+    )
     up_to_amount = Column(Numeric(12, 2), nullable=True)
     fee_amount = Column(Numeric(12, 2), nullable=False)
 
@@ -154,7 +181,9 @@ class PaymentStatusHistory(Base):
     __tablename__ = "payment_status_history"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    payment_id = Column(String(36), ForeignKey("payments.id", ondelete="CASCADE"), nullable=False, index=True)
+    payment_id = Column(
+        String(36), ForeignKey("payments.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     from_status = Column(String(32), nullable=False)
     to_status = Column(String(32), nullable=False)
     trigger_event = Column(String(64), nullable=False)
@@ -191,7 +220,9 @@ class ReconciliationDiscrepancy(Base):
     __tablename__ = "reconciliation_discrepancies"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    settlement_id = Column(String(36), ForeignKey("settlement_files.id", ondelete="CASCADE"), nullable=False)
+    settlement_id = Column(
+        String(36), ForeignKey("settlement_files.id", ondelete="CASCADE"), nullable=False
+    )
     payment_id = Column(String(36), ForeignKey("payments.id", ondelete="SET NULL"), nullable=True)
     external_reference = Column(String(100), nullable=False)
     discrepancy_type = Column(String(32), nullable=False)
