@@ -5,7 +5,11 @@ from decimal import Decimal
 def _setup_customer_and_service(client, initial_balance="1000.00"):
     acc = client.post(
         "/api/v1/accounts/register",
-        json={"national_id": "29901011234599", "phone_number": "+201001234599", "email": "pay@example.com"},
+        json={
+            "national_id": "29901011234599",
+            "phone_number": "+201001234599",
+            "email": "pay@example.com",
+        },
     ).json()
     wallet_id = acc["wallet"]["id"]
     client.post(

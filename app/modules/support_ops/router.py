@@ -102,7 +102,9 @@ def unblock_account(account_id: str, payload: BlockActionRequest, db: Session = 
 
 
 @support_router.post("/payments/{payment_id}/refund")
-def approve_manual_refund(payment_id: str, payload: RefundApproveRequest, db: Session = Depends(get_db)):
+def approve_manual_refund(
+    payment_id: str, payload: RefundApproveRequest, db: Session = Depends(get_db)
+):
     payment = db.query(Payment).filter(Payment.id == payment_id).first()
     if not payment:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found")
@@ -114,7 +116,9 @@ def approve_manual_refund(payment_id: str, payload: RefundApproveRequest, db: Se
 
     wallet = db.query(Wallet).filter(Wallet.account_id == payment.customer_id).first()
     if not wallet:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer wallet not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Customer wallet not found"
+        )
 
     wallet.available_balance += payment.total_amount
     old_status = payment.status

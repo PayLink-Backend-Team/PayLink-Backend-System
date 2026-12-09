@@ -40,7 +40,9 @@ def list_active_billers(db: Session = Depends(get_db)):
 def get_biller(code: str, db: Session = Depends(get_db)):
     biller = db.query(Biller).filter(Biller.code == code.upper()).first()
     if not biller:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Biller {code} not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Biller {code} not found"
+        )
     return biller
 
 
@@ -48,7 +50,9 @@ def get_biller(code: str, db: Session = Depends(get_db)):
 def create_biller(payload: BillerCreateRequest, db: Session = Depends(get_db)):
     code = payload.code.upper()
     if db.query(Biller).filter(Biller.code == code).first():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Biller {code} already exists")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=f"Biller {code} already exists"
+        )
 
     biller = Biller(code=code, name=payload.name, protocol=payload.protocol.upper(), is_active=True)
     db.add(biller)
@@ -70,7 +74,9 @@ def create_biller(payload: BillerCreateRequest, db: Session = Depends(get_db)):
 def update_biller(code: str, payload: BillerUpdateRequest, db: Session = Depends(get_db)):
     biller = db.query(Biller).filter(Biller.code == code.upper()).first()
     if not biller:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Biller {code} not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Biller {code} not found"
+        )
 
     if payload.name is not None:
         biller.name = payload.name
@@ -125,7 +131,9 @@ def create_service(payload: ServiceCreateRequest, db: Session = Depends(get_db))
 
 @admin_router.patch("/services/{service_code}", response_model=ServiceResponse)
 def update_service(service_code: str, payload: ServiceUpdateRequest, db: Session = Depends(get_db)):
-    service = db.query(BillerService).filter(BillerService.service_code == service_code.upper()).first()
+    service = (
+        db.query(BillerService).filter(BillerService.service_code == service_code.upper()).first()
+    )
     if not service:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found")
 
@@ -144,7 +152,9 @@ def update_service(service_code: str, payload: ServiceUpdateRequest, db: Session
 
 
 @admin_router.put("/config/{config_key}", response_model=ConfigResponse)
-def upsert_runtime_config(config_key: str, payload: ConfigUpdateRequest, db: Session = Depends(get_db)):
+def upsert_runtime_config(
+    config_key: str, payload: ConfigUpdateRequest, db: Session = Depends(get_db)
+):
     key = config_key.upper()
     cfg = db.query(SystemConfiguration).filter(SystemConfiguration.config_key == key).first()
     old_val = cfg.config_value if cfg else None
@@ -184,7 +194,9 @@ def get_daily_report(db: Session = Depends(get_db)):
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     payments = db.query(Payment).filter(Payment.created_at >= today_start).all()
 
-    total_volume = sum((p.bill_amount for p in payments if p.status == "COMPLETED"), Decimal("0.00"))
+    total_volume = sum(
+        (p.bill_amount for p in payments if p.status == "COMPLETED"), Decimal("0.00")
+    )
     total_fees = sum((p.fee_amount for p in payments if p.status == "COMPLETED"), Decimal("0.00"))
     total_commissions = sum(
         (p.agent_commission for p in payments if p.status == "COMPLETED"), Decimal("0.00")
@@ -196,7 +208,10 @@ def get_daily_report(db: Session = Depends(get_db)):
         db.query(Biller.code, func.count(Payment.id))
         .join(BillerService, BillerService.biller_id == Biller.id)
         .join(Payment, Payment.biller_service_id == BillerService.id)
-        .filter(Payment.created_at >= today_start, Payment.status.in_(["FAILED", "REJECTED", "REFUNDED"]))
+        .filter(
+            Payment.created_at >= today_start,
+            Payment.status.in_(["FAILED", "REJECTED", "REFUNDED"]),
+        )
         .group_by(Biller.code)
         .all()
     )

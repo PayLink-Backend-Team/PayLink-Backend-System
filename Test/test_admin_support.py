@@ -63,7 +63,11 @@ def test_admin_runtime_config_and_daily_report(client):
 def test_support_block_unblock_and_audit_logs(client):
     reg = client.post(
         "/api/v1/accounts/register",
-        json={"national_id": "29901011234570", "phone_number": "+201001234570", "email": "sup@example.com"},
+        json={
+            "national_id": "29901011234570",
+            "phone_number": "+201001234570",
+            "email": "sup@example.com",
+        },
     ).json()
     account_id = reg["id"]
 
