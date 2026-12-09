@@ -6,6 +6,10 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "PayLink API"
     APP_ENV: str = "development"
+
+    # Production / Docker target: Microsoft SQL Server 2025
+    # Example: mssql+pyodbc://sa:<PASSWORD>@sqlserver:1433/paylink_db?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes
+    DB_ENGINE: str = "mssql"
     DATABASE_URL: str = "sqlite:///./paylink.db"
 
 
