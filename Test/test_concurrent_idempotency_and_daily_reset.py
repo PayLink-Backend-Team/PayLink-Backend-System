@@ -12,7 +12,9 @@ def _seed_account_and_service(db, balance="10000.00"):
     cust = acc_svc.register_account("29901011234001", "+201001234001", "cust_tdd@example.com")
     acc_svc.top_up(cust.wallet.id, Decimal(balance), f"TOP-{cust.id[:8]}")
 
-    agent = acc_svc.register_account("29901011234002", "+201001234002", "agent_tdd@example.com", role="AGENT")
+    agent = acc_svc.register_account(
+        "29901011234002", "+201001234002", "agent_tdd@example.com", role="AGENT"
+    )
 
     biller = Biller(code="ELEC_TDD", name="ElectroCo TDD", protocol="REST", is_active=True)
     db.add(biller)

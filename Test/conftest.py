@@ -1,10 +1,11 @@
 import os
+import tempfile
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
 
 from app.core.database import Base, get_db
 from app.main import app
@@ -20,10 +21,11 @@ if IS_SQLSERVER_TEST:
         )
     engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
 else:
+    _tmp_sqlite = os.path.join(tempfile.gettempdir(), "paylink_unit_test.db")
     engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        f"sqlite:///{_tmp_sqlite}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+        poolclass=NullPool,
     )
 
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

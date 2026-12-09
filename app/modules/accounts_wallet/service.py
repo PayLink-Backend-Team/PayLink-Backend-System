@@ -36,12 +36,39 @@ class AccountsWalletService:
         self.db = db
 
     def _lock_wallet(self, wallet_id: str) -> Wallet:
+        """
+        Acquire a dialect-aware lock on the wallet row inside the active DB transaction.
+        - Microsoft SQL Server (`mssql`): uses `WITH (UPDLOCK, ROWLOCK)` table hint.
+        - Other RDBMS (e.g., PostgreSQL): uses `SELECT ... FOR UPDATE`.
+        - SQLite: retains lightweight query behavior for unit tests.
+        Note: ROWLOCK is a lock-granularity hint; SQL Server may still escalate under high lock counts.
+        """
         query = self.db.query(Wallet).filter(Wallet.id == wallet_id)
-        if self.db.bind and self.db.bind.dialect.name != "sqlite":
+        dialect_name = self.db.bind.dialect.name if self.db.bind else ""
+
+        if dialect_name == "mssql":
+            query = query.with_hint(Wallet, "WITH (UPDLOCK, ROWLOCK)")
+        elif dialect_name != "sqlite":
             query = query.with_for_update()
+
         wallet = query.first()
         if not wallet:
             raise WalletNotFoundError(f"Wallet {wallet_id} not found")
+        return wallet
+
+    def _lock_wallet_by_account(self, account_id: str) -> Wallet:
+        """Lock the wallet row by account_id as the first operation in a transaction."""
+        query = self.db.query(Wallet).filter(Wallet.account_id == account_id)
+        dialect_name = self.db.bind.dialect.name if self.db.bind else ""
+
+        if dialect_name == "mssql":
+            query = query.with_hint(Wallet, "WITH (UPDLOCK, ROWLOCK)")
+        elif dialect_name != "sqlite":
+            query = query.with_for_update()
+
+        wallet = query.first()
+        if not wallet:
+            raise WalletNotFoundError(f"Wallet for account {account_id} not found")
         return wallet
 
     def _log_audit(
@@ -148,6 +175,7 @@ class AccountsWalletService:
         amount: Decimal,
         transaction_reference: str,
         description: str = "Wallet Top-Up",
+        commit: bool = True,
     ) -> Tuple[Wallet, LedgerEntry]:
         if amount <= Decimal("0.00"):
             raise InvalidAmountError("Top-up amount must be greater than zero")
@@ -177,11 +205,61 @@ class AccountsWalletService:
                 "ref": transaction_reference,
             },
         )
-        self.db.commit()
-        self.db.refresh(wallet)
+        if commit:
+            self.db.commit()
+            self.db.refresh(wallet)
+        else:
+            self.db.flush()
         return wallet, entry
 
-    def hold_funds(self, wallet_id: str, payment_id: str, amount: Decimal) -> Hold:
+    def credit_agent_commission(
+        self,
+        wallet_id: str,
+        payment_id: str,
+        commission_amount: Decimal,
+        transaction_reference: str,
+        commit: bool = True,
+    ) -> Tuple[Wallet, LedgerEntry]:
+        if commission_amount <= Decimal("0.00"):
+            raise InvalidAmountError("Commission amount must be greater than zero")
+
+        wallet = self._lock_wallet(wallet_id)
+        old_balance = wallet.available_balance
+        wallet.available_balance += commission_amount
+
+        total_ledger_balance = wallet.available_balance + wallet.held_balance
+        entry = LedgerEntry(
+            wallet_id=wallet.id,
+            payment_id=payment_id,
+            transaction_reference=transaction_reference,
+            direction="CREDIT",
+            amount=commission_amount,
+            balance_after=total_ledger_balance,
+            description=f"Agent 40% commission for payment {payment_id}",
+        )
+        self.db.add(entry)
+        self._log_audit(
+            actor_id=wallet.account_id,
+            action_type="AGENT_COMMISSION_CREDITED",
+            entity_name="WALLETS",
+            entity_id=wallet.id,
+            old_values={"available_balance": str(old_balance)},
+            new_values={
+                "available_balance": str(wallet.available_balance),
+                "payment_id": payment_id,
+                "commission": str(commission_amount),
+            },
+        )
+        if commit:
+            self.db.commit()
+            self.db.refresh(wallet)
+        else:
+            self.db.flush()
+        return wallet, entry
+
+    def hold_funds(
+        self, wallet_id: str, payment_id: str, amount: Decimal, commit: bool = True
+    ) -> Hold:
         if amount <= Decimal("0.00"):
             raise InvalidAmountError("Hold amount must be positive")
 
@@ -201,12 +279,15 @@ class AccountsWalletService:
             entity_id=payment_id,
             new_values={"amount": str(amount)},
         )
-        self.db.commit()
-        self.db.refresh(hold)
+        if commit:
+            self.db.commit()
+            self.db.refresh(hold)
+        else:
+            self.db.flush()
         return hold
 
     def capture_hold(
-        self, wallet_id: str, payment_id: str, transaction_reference: str
+        self, wallet_id: str, payment_id: str, transaction_reference: str, commit: bool = True
     ) -> LedgerEntry:
         wallet = self._lock_wallet(wallet_id)
         hold = (
@@ -237,10 +318,13 @@ class AccountsWalletService:
             entity_id=wallet.id,
             new_values={"payment_id": payment_id, "amount": str(hold.amount)},
         )
-        self.db.commit()
+        if commit:
+            self.db.commit()
+        else:
+            self.db.flush()
         return entry
 
-    def release_hold(self, wallet_id: str, payment_id: str) -> Hold:
+    def release_hold(self, wallet_id: str, payment_id: str, commit: bool = True) -> Hold:
         wallet = self._lock_wallet(wallet_id)
         hold = (
             self.db.query(Hold).filter(Hold.payment_id == payment_id, Hold.status == "HELD").first()
@@ -260,8 +344,11 @@ class AccountsWalletService:
             entity_id=wallet.id,
             new_values={"payment_id": payment_id, "amount": str(hold.amount)},
         )
-        self.db.commit()
-        self.db.refresh(hold)
+        if commit:
+            self.db.commit()
+            self.db.refresh(hold)
+        else:
+            self.db.flush()
         return hold
 
     def verify_ledger_invariant(self, wallet_id: str) -> bool:

@@ -33,7 +33,7 @@ admin_router = APIRouter(prefix="/admin", tags=["Admin Operations"])
 
 @billers_router.get("", response_model=List[BillerResponse])
 def list_active_billers(db: Session = Depends(get_db)):
-    return db.query(Biller).filter(Biller.is_active.is_(True)).all()
+    return db.query(Biller).filter(Biller.is_active == True).all()  # noqa: E712
 
 
 @billers_router.get("/{code}", response_model=BillerResponse)

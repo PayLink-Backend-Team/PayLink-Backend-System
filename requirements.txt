@@ -3,6 +3,7 @@ uvicorn[standard]
 sqlalchemy
 alembic
 pydantic-settings
+pyodbc
 pytest
 pytest-cov
 httpx

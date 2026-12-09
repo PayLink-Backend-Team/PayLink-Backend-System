@@ -43,3 +43,13 @@ class PaymentStateMachine:
             raise IllegalStateTransitionError(self.current_status, target)
         self.current_status = target
         return self.current_status
+
+    def approve_manual_refund(self) -> PaymentStatus:
+        """
+        Privileged FR-27 transition: allows support-approved refund strictly from COMPLETED.
+        See Docs/STATE_MACHINE_REFUND_CONFLICT.md for specification conflict resolution.
+        """
+        if self.current_status != PaymentStatus.COMPLETED:
+            raise IllegalStateTransitionError(self.current_status, PaymentStatus.REFUNDED)
+        self.current_status = PaymentStatus.REFUNDED
+        return self.current_status

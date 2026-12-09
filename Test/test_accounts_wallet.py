@@ -108,6 +108,7 @@ def test_wallet_top_up_ledger_and_invariant(client):
 def test_hold_capture_and_release_preserve_ledger_invariant(db_session):
     import pytest
 
+    from app.models import Biller, BillerService, Payment
     from app.modules.accounts_wallet.service import AccountsWalletService, InsufficientFundsError
 
     service = AccountsWalletService(db_session)
@@ -115,20 +116,59 @@ def test_hold_capture_and_release_preserve_ledger_invariant(db_session):
     wallet = account.wallet
     service.top_up(wallet.id, Decimal("400.00"), "TOP-HOLD-01")
 
+    biller = Biller(code="HOLD_TEST", name="Hold Test Biller", protocol="REST", is_active=True)
+    db_session.add(biller)
+    db_session.flush()
+    srv = BillerService(
+        biller_id=biller.id,
+        service_code="HOLD_SRV",
+        name="Hold Test Service",
+        is_active=True,
+    )
+    db_session.add(srv)
+    db_session.flush()
+
+    p_fail = Payment(
+        idempotency_key="hold-fail-1",
+        customer_id=account.id,
+        biller_service_id=srv.id,
+        bill_reference="H-1",
+        bill_amount=Decimal("500.00"),
+        total_amount=Decimal("500.00"),
+    )
+    p_rel = Payment(
+        idempotency_key="hold-rel-1",
+        customer_id=account.id,
+        biller_service_id=srv.id,
+        bill_reference="H-2",
+        bill_amount=Decimal("150.00"),
+        total_amount=Decimal("150.00"),
+    )
+    p_cap = Payment(
+        idempotency_key="hold-cap-1",
+        customer_id=account.id,
+        biller_service_id=srv.id,
+        bill_reference="H-3",
+        bill_amount=Decimal("100.00"),
+        total_amount=Decimal("100.00"),
+    )
+    db_session.add_all([p_fail, p_rel, p_cap])
+    db_session.commit()
+
     # Insufficient funds check
     with pytest.raises(InsufficientFundsError):
-        service.hold_funds(wallet.id, "pay-fail", Decimal("500.00"))
+        service.hold_funds(wallet.id, p_fail.id, Decimal("500.00"))
 
     # Hold and release
-    service.hold_funds(wallet.id, "pay-rel", Decimal("150.00"))
+    service.hold_funds(wallet.id, p_rel.id, Decimal("150.00"))
     assert service.get_wallet(wallet.id).held_balance == Decimal("150.00")
-    service.release_hold(wallet.id, "pay-rel")
+    service.release_hold(wallet.id, p_rel.id)
     assert service.get_wallet(wallet.id).available_balance == Decimal("400.00")
     assert service.verify_ledger_invariant(wallet.id) is True
 
     # Hold and capture
-    service.hold_funds(wallet.id, "pay-cap", Decimal("100.00"))
-    service.capture_hold(wallet.id, "pay-cap", "CAP-01")
+    service.hold_funds(wallet.id, p_cap.id, Decimal("100.00"))
+    service.capture_hold(wallet.id, p_cap.id, "CAP-01")
     assert service.get_wallet(wallet.id).available_balance == Decimal("300.00")
     assert service.get_wallet(wallet.id).held_balance == Decimal("0.00")
     assert service.verify_ledger_invariant(wallet.id) is True

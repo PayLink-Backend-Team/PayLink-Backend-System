@@ -13,6 +13,11 @@ from app.models import (
     PaymentStatusHistory,
     Wallet,
 )
+from app.modules.payment_processing.state_machine import (
+    IllegalStateTransitionError,
+    PaymentStateMachine,
+    PaymentStatus,
+)
 from app.modules.support_ops.schemas import (
     AuditLogResponse,
     BlockActionRequest,
@@ -108,11 +113,12 @@ def approve_manual_refund(
     payment = db.query(Payment).filter(Payment.id == payment_id).first()
     if not payment:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found")
-    if payment.status != "COMPLETED":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Only COMPLETED payments can be manually refunded (current: {payment.status})",
-        )
+
+    sm = PaymentStateMachine(PaymentStatus(payment.status))
+    try:
+        sm.approve_manual_refund()
+    except IllegalStateTransitionError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
     wallet = db.query(Wallet).filter(Wallet.account_id == payment.customer_id).first()
     if not wallet:
@@ -122,7 +128,7 @@ def approve_manual_refund(
 
     wallet.available_balance += payment.total_amount
     old_status = payment.status
-    payment.status = "REFUNDED"
+    payment.status = PaymentStatus.REFUNDED.value
 
     db.add(
         LedgerEntry(

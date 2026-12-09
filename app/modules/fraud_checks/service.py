@@ -29,10 +29,44 @@ class FraudService:
         )
         return Decimal(cfg.config_value) if cfg else Decimal(default)
 
+    @staticmethod
+    def _next_day_boundary(now: datetime) -> datetime:
+        return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def _apply_daily_reset_if_due(self, account: Account, now: datetime) -> None:
+        next_boundary = self._next_day_boundary(now)
+        if account.daily_limit_reset_at is None:
+            account.daily_limit_reset_at = next_boundary
+            self.db.flush()
+            return
+
+        if now >= account.daily_limit_reset_at:
+            old_spent = account.daily_spent_amount
+            account.daily_spent_amount = Decimal("0.00")
+            account.daily_limit_reset_at = next_boundary
+            self.db.add(
+                AuditLog(
+                    actor_id=account.id,
+                    action_type="DAILY_LIMIT_RESET",
+                    entity_name="ACCOUNTS",
+                    entity_id=account.id,
+                    old_values_json=json.dumps({"daily_spent_amount": str(old_spent)}),
+                    new_values_json=json.dumps(
+                        {
+                            "daily_spent_amount": "0.00",
+                            "daily_limit_reset_at": next_boundary.isoformat(),
+                        }
+                    ),
+                )
+            )
+            self.db.flush()
+
     def validate_payment(
         self, account: Account, amount: Decimal, current_payment_id: str = ""
     ) -> None:
         now = datetime.utcnow()
+        self._apply_daily_reset_if_due(account, now)
+
         cutoff = now - timedelta(seconds=60)
         recent_rows = (
             self.db.query(Payment.created_at)
@@ -78,5 +112,5 @@ class FraudService:
                         ),
                     )
                 )
-                self.db.commit()
+                self.db.flush()
             raise
