@@ -1,8 +1,8 @@
-from fastapi import FastAPI
-from pydantic import BaseModel, Field
 from decimal import Decimal
 from typing import Literal
 
+from fastapi import FastAPI
+from pydantic import BaseModel
 
 app = FastAPI(
     title="PayLink Callback Receiver",

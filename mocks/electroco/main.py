@@ -5,7 +5,6 @@ from typing import Literal
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-
 app = FastAPI(
     title="ElectroCo Mock API",
     description="Mock server simulating ElectroCo electricity billing services",

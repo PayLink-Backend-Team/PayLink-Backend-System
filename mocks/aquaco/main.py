@@ -1,12 +1,10 @@
 import asyncio
 import random
 import xml.etree.ElementTree as ET
-
 from decimal import Decimal, InvalidOperation
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
-
 
 app = FastAPI(
     title="AquaCo SOAP Mock Service",
