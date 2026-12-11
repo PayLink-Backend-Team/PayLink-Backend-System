@@ -1,9 +1,5 @@
 services:
 
-  # ==========================================
-  # PayLink API
-  # ==========================================
-
   api:
     build:
       context: .
@@ -11,153 +7,14 @@ services:
 
     container_name: paylink-api
 
-    env_file:
-      - .env
-
-    environment:
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: "5672"
-      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-paylink}
-      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env}
-      RABBITMQ_VHOST: /
-
     ports:
       - "8000:8000"
 
     depends_on:
       sqlserver:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 40s
 
     restart: unless-stopped
-
-
-  # ==========================================
-  # Outbox Publisher Worker
-  # ==========================================
-
-  outbox-publisher:
-    build:
-      context: .
-      dockerfile: Dockerfile
-
-    container_name: paylink-outbox-publisher
-
-    command:
-      - python
-      - -m
-      - app.workers.outbox_publisher
-
-    env_file:
-      - .env
-
-    environment:
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: "5672"
-      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-paylink}
-      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env}
-      RABBITMQ_VHOST: /
-
-    depends_on:
-      api:
-        condition: service_healthy
-      sqlserver:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
-    restart: unless-stopped
-
-
-  # ==========================================
-  # Notification Worker
-  # ==========================================
-
-  notification-worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-
-    container_name: paylink-notification-worker
-
-    command:
-      - python
-      - -m
-      - app.workers.notification_worker
-
-    env_file:
-      - .env
-
-    environment:
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: "5672"
-      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-paylink}
-      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env}
-      RABBITMQ_VHOST: /
-
-    depends_on:
-      api:
-        condition: service_healthy
-      sqlserver:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
-    restart: unless-stopped
-
-
-  # ==========================================
-  # Reconciliation Worker
-  # ==========================================
-
-  reconciliation-worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-
-    container_name: paylink-reconciliation-worker
-
-    command:
-      - python
-      - -m
-      - app.workers.reconciliation_worker
-
-    env_file:
-      - .env
-
-    environment:
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: "5672"
-      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-paylink}
-      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env}
-      RABBITMQ_VHOST: /
-
-    depends_on:
-      api:
-        condition: service_healthy
-      sqlserver:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
-    restart: unless-stopped
-
-
-  # ==========================================
-  # SQL Server
-  # ==========================================
 
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2025-latest
@@ -187,48 +44,5 @@ services:
 
     restart: unless-stopped
 
-
-  # ==========================================
-  # RabbitMQ
-  # ==========================================
-
-  rabbitmq:
-    image: rabbitmq:4-management
-
-    container_name: paylink-rabbitmq
-
-    hostname: rabbitmq
-
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-paylink}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env}
-
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-
-    volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
-
-    healthcheck:
-      test:
-        - CMD
-        - rabbitmq-diagnostics
-        - -q
-        - ping
-
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-
-    restart: unless-stopped
-
-
-# ==========================================
-# Persistent Volumes
-# ==========================================
-
 volumes:
   sqlserver_data:
-  rabbitmq_data:

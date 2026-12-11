@@ -8,4 +8,3 @@ pytest
 pytest-cov
 httpx
 ruff
-aio-pika>=10.2.3,<11
