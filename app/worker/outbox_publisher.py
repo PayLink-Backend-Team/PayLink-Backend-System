@@ -2,17 +2,14 @@ import asyncio
 import json
 import logging
 import os
-
 from datetime import datetime, timedelta
 
 import aio_pika
-
 from sqlalchemy import or_
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import engine
 from app.models import OutboxEvent
-
 
 # --------------------------------------------------
 # Logging

@@ -2,17 +2,14 @@ import asyncio
 import json
 import logging
 import os
-
 from datetime import datetime, timezone
 
 import aio_pika
 import httpx
-
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import engine
 from app.models import Notification
-
 
 # ==================================================
 # Logging

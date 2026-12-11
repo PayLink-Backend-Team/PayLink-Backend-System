@@ -6,13 +6,12 @@ from app.modules.biller_integration.adapters.base import (
     BaseBillerAdapter,
     BaseBillInquiryAdapter,
 )
-
 from app.modules.biller_integration.schemas import (
-    PaymentSubmission,
-    PaymentSubmissionResult,
     BillerPaymentStatus,
     BillInquiryRequest,
     BillInquiryResult,
+    PaymentSubmission,
+    PaymentSubmissionResult,
 )
 
 

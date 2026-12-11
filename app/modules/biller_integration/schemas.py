@@ -1,7 +1,8 @@
 from decimal import Decimal
 from enum import Enum
+from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 
 # Unified payment statuses
@@ -41,8 +42,7 @@ class BillInquiryResult(BaseModel):
     currency: str
     status: str
 
-from pydantic import field_validator
-from typing import Literal
+
 
 class TopUpNetCallback(BaseModel):
     callback_reference: str = Field(min_length=1, max_length=128)

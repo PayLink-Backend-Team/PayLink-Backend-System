@@ -1,6 +1,5 @@
 import json
 import logging
-
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import Enum
@@ -8,9 +7,7 @@ from typing import Any, Mapping
 from uuid import UUID, uuid4
 
 import aio_pika
-
 from fastapi import FastAPI
-
 
 logger = logging.getLogger(__name__)
 
@@ -177,4 +174,4 @@ async def publish_event(
 
         raise MessagingError(
             f"Failed to publish event '{event_type}'"
-        ) from excs
+        ) from exc

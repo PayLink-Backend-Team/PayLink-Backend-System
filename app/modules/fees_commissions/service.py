@@ -1,11 +1,10 @@
 from datetime import date, datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
 from app.models import BillerService
-
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")

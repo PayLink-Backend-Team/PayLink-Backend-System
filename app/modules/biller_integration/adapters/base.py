@@ -1,10 +1,10 @@
 from abc import ABC, abstractmethod
 
 from app.modules.biller_integration.schemas import (
-    PaymentSubmission,
-    PaymentSubmissionResult,
     BillInquiryRequest,
     BillInquiryResult,
+    PaymentSubmission,
+    PaymentSubmissionResult,
 )
 
 

@@ -1,23 +1,20 @@
 import asyncio
 import logging
 import os
+from contextlib import asynccontextmanager
 
 import aio_pika
-
-from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.database import Base, engine
-
 from app.modules.accounts_wallet import accounts_router, wallets_router
 from app.modules.biller_catalog import admin_router, billers_router
-from app.modules.payment_processing import payments_router
-from app.modules.reconciliation import reconciliation_router
-from app.modules.support_ops import support_router
 from app.modules.biller_integration.router import (
     router as biller_integration_router,
 )
-
+from app.modules.payment_processing import payments_router
+from app.modules.reconciliation import reconciliation_router
+from app.modules.support_ops import support_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
