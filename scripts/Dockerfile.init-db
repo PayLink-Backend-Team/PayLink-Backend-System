@@ -1,0 +1,5 @@
+FROM mcr.microsoft.com/mssql/server:2025-latest
+
+COPY scripts/init-db.sh /init-db.sh
+
+ENTRYPOINT ["/bin/bash", "/init-db.sh"]
