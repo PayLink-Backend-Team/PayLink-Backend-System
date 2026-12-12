@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
@@ -64,7 +64,7 @@ class FraudService:
     def validate_payment(
         self, account: Account, amount: Decimal, current_payment_id: str = ""
     ) -> None:
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         self._apply_daily_reset_if_due(account, now)
 
         cutoff = now - timedelta(seconds=60)

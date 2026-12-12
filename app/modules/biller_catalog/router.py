@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import List
 
@@ -191,7 +191,7 @@ def list_runtime_configs(db: Session = Depends(get_db)):
 
 @admin_router.get("/reports/daily")
 def get_daily_report(db: Session = Depends(get_db)):
-    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = datetime.now(timezone.utc).replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
     payments = db.query(Payment).filter(Payment.created_at >= today_start).all()
 
     total_volume = sum(

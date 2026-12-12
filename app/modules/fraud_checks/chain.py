@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import List, Optional
 
@@ -51,7 +51,7 @@ class FraudCheckHandler(ABC):
 
 class AccountBlockedCheck(FraudCheckHandler):
     def check(self, ctx: FraudContext) -> None:
-        now = ctx.now or datetime.utcnow()
+        now = ctx.now or datetime.now(timezone.utc).replace(tzinfo=None)
         if ctx.status == "PERMANENTLY_BLOCKED":
             raise FraudValidationError("ACCOUNT_BLOCKED", "Account is permanently blocked")
         if ctx.status == "TEMPORARILY_BLOCKED":
@@ -87,7 +87,7 @@ class DailyLimitCheck(FraudCheckHandler):
 
 class VelocityCheck(FraudCheckHandler):
     def check(self, ctx: FraudContext) -> None:
-        now = ctx.now or datetime.utcnow()
+        now = ctx.now or datetime.now(timezone.utc).replace(tzinfo=None)
         cutoff = now - timedelta(seconds=ctx.velocity_window_seconds)
         recent = [ts for ts in ctx.recent_payment_timestamps if ts >= cutoff]
         if len(recent) >= ctx.velocity_max_payments:

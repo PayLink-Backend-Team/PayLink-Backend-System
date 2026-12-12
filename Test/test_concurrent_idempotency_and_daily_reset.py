@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.models import Account, AuditLog, Biller, BillerService, FeeConfiguration, Wallet
@@ -100,7 +100,7 @@ def test_daily_limit_accumulation_exceeded_and_reset(session_factory):
 
     # 3. Simulate day boundary passed (daily_limit_reset_at in the past) -> resets to 0 and allows 600.00
     acc = db.query(Account).filter(Account.id == cust_id).first()
-    acc.daily_limit_reset_at = datetime.utcnow() - timedelta(hours=1)
+    acc.daily_limit_reset_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
     db.commit()
 
     p3 = orch.process_payment(
@@ -113,7 +113,7 @@ def test_daily_limit_accumulation_exceeded_and_reset(session_factory):
     assert p3.status == "COMPLETED"
     db.refresh(acc)
     assert acc.daily_spent_amount == Decimal("600.00")
-    assert acc.daily_limit_reset_at > datetime.utcnow()
+    assert acc.daily_limit_reset_at > datetime.now(timezone.utc).replace(tzinfo=None)
     db.close()
 
 

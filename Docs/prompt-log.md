@@ -20,6 +20,9 @@ This log documents interactions with AI tools throughout Phase 1 (Requirements, 
 | 2026-11-23 | Mohamed Salah | DevOps / CI-CD | ChatGPT – GPT-6 | DEV-P05 | Generated a GitHub Actions CI workflow to install Python dependencies, run Ruff linting, execute Pytest, and build the Docker image on repository updates. | Accepted – The workflow was created with separate quality-checking steps. Local linting, testing, and Docker build checks passed. The remote GitHub Actions result remained pending at the time of logging. |
 | **2026-12-09** | Hady | Phase 2 – Product & Core DB (TDD) | Google Gemini (Antigravity) | PROD-P01 | Generated the 16-table SQLAlchemy ERD models, Alembic initial migration, and `accounts_wallet` module with 7 endpoints following Red-Green-Refactor TDD. | **Fixed** – `pytest` initially lacked a local `pyproject.toml` inside `PayLink-Backend-System`, and `app/main.py` needed to preserve `{"status": "healthy"}` on `GET /health` for `Test/test_main.py`. Added `pyproject.toml` with `pythonpath = ["."]` and kept the `/health` contract intact (95.48% coverage). |
 | **2026-12-09** | Hady | Phase 2 – Endpoints, Fraud & Patterns (TDD) | Google Gemini (Antigravity) | PROD-P02 | Implemented Biller Catalog, Admin runtime config & daily reports, Support ops, Fees Strategy, Fraud Chain (with Velocity rule), Payment State Machine, Concurrency Lock, and CSV Reconciliation (25 REST endpoints total). | **Fixed** – In the initial AI implementation of `FraudService.validate_payment`, the velocity query counted recent `payments` rows *after* inserting the current `INITIATED` payment without excluding `current_payment_id`, causing the 5th payment to be rejected instead of the 6th. Fixed by filtering `Payment.id != current_payment_id`; all 17 tests pass (88.07% coverage). |
+| 12/12/2026 | Marina | Phase 2 – Quality & DevOps | ChatGPT – GPT-6 | DEV-P06 – CI Workflow | Generated and configured the GitHub Actions CI workflow to run linting, automated tests, coverage measurement, and Docker image build validation. | Fixed – Coverage initially included the entire application, reducing the focus on domain logic. Fixed by targeting only the modules containing core business logic. Ruff and the full test suite passed. |
+| 12/12/2026 | Marina | Phase 2 – Quality & DevOps | ChatGPT – GPT-6 | DEV-P07 – Dockerfile | Generated and reviewed the backend Dockerfile based on the existing repository structure, dependencies, and containerization requirements. | Fixed – Refined the Dockerfile to align with the actual project structure and containerization requirements. |
+| 12/12/2026 | Marina | Phase 2 – Quality & DevOps | ChatGPT – GPT-6 | DEV-P08 – Docker Compose | Generated and configured Docker Compose for the PayLink services, including service dependencies, networking, environment configuration, and health checks. | Fixed – Added `GET /health` to the callback receiver and configured the Compose health check to target it. Rebuilt the receiver and verified HTTP 200 and healthy status. |
 ---
 
 ## Detailed Prompts
@@ -518,3 +521,148 @@ Continuing PayLink Phase 2 (`feature/users-kyc-endpoints`), we need to expand th
 
 **Output Format:**
 Modular FastAPI routers, services, schemas, and pytest tests in `Test/test_admin_support.py`, `Test/test_payments_fraud_fees.py`, and `Test/test_reconciliation_and_openapi.py`.
+
+
+## DEV-P06 – GitHub Actions CI Workflow
+
+**Author:** Marina Emad  
+**Date:** 12/12/2026  
+**Stage:** Phase 2 – Quality & DevOps  
+**Tool:** ChatGPT – GPT-6
+
+**Prompt:**
+
+Act as a Senior DevOps Engineer working on the PayLink backend project.
+
+Inspect the existing repository structure, Python dependencies, application modules, tests, and Docker configuration.
+
+Create or update `.github/workflows/ci.yml` to implement a reliable CI pipeline for the project.
+
+The workflow should:
+
+1. Run automatically on pushes and pull requests.
+2. Set up the appropriate Python environment.
+3. Install the project's dependencies.
+4. Run Ruff for linting.
+5. Run the automated test suite using pytest.
+6. Measure test coverage and enforce the project's required coverage threshold.
+7. Build the Docker image to verify that the Docker configuration is valid.
+
+Important requirements:
+- Focus coverage measurement on the modules containing the core business logic rather than measuring the entire application.
+- Avoid allowing unrelated application modules to dilute domain logic coverage.
+- Follow the repository's actual structure and existing configuration.
+- Do not overwrite unrelated changes or modify application logic unnecessarily.
+- Keep the workflow readable and maintainable.
+- Validate the workflow configuration and report any issues found.
+
+**Result / Fixes:**
+
+The initial CI configuration measured coverage across the entire application, which reduced the focus on core business-logic coverage.
+
+This was fixed by changing the coverage target to include only the modules containing the core business logic.
+
+Ruff and the full test suite passed after the changes.
+
+
+---
+
+## DEV-P07 – Backend Dockerfile
+
+**Author:** Marina Emad  
+**Date:** 12/12/2026  
+**Stage:** Phase 2 – Quality & DevOps  
+**Tool:** ChatGPT – GPT-6
+
+**Prompt:**
+
+Act as a Senior DevOps Engineer.
+
+Inspect the existing PayLink backend repository and generate or improve the Dockerfile required to containerize the backend application.
+
+Before making changes:
+- Inspect the project structure.
+- Identify the Python version and dependencies.
+- Identify the actual application entry point.
+- Check the existing configuration and environment variables.
+- Reuse the project's existing requirements and conventions.
+
+The Dockerfile should:
+
+1. Use an appropriate Python base image.
+2. Install the required dependencies correctly.
+3. Use an efficient layer structure to avoid unnecessary rebuilds.
+4. Avoid copying unnecessary files into the image.
+5. Avoid hardcoding credentials or sensitive environment variables.
+6. Follow container security best practices, including non-root execution where compatible with the application.
+7. Start the application using the correct command for the existing project.
+
+Do not invent file paths, dependencies, or application commands. Base all decisions on the actual repository.
+
+After implementation, explain the Dockerfile and validate that the image can be built successfully.
+
+**Result / Fixes:**
+
+The Dockerfile was reviewed and refined against the actual PayLink repository structure and its containerization requirements.
+
+
+---
+
+## DEV-P08 – Docker Compose Configuration
+
+**Author:** Marina Emad  
+**Date:** 12/12/2026  
+**Stage:** Phase 2 – Quality & DevOps  
+**Tool:** ChatGPT – GPT-6
+
+**Prompt:**
+
+Act as a Senior DevOps Engineer working on the PayLink backend system.
+
+Inspect the existing Dockerfiles, application configuration, environment variables, and service structure.
+
+Generate or improve the `docker-compose.yml` file to run the PayLink system locally.
+
+The configuration should account for the services required by the existing project, including:
+
+- Backend API
+- Database
+- Message broker
+- Background worker
+- Mock biller services
+- TopUpNet callback receiver, where applicable
+
+Requirements:
+
+1. Configure service dependencies correctly.
+2. Set up networking so services can communicate.
+3. Use environment variables for configuration.
+4. Add persistent storage where required.
+5. Configure suitable health checks for services that expose health endpoints.
+6. Avoid hardcoding secrets.
+7. Ensure the configuration follows the existing Dockerfiles and project structure.
+8. Make the setup easy to start and maintain.
+
+Inspect the callback receiver specifically:
+- Ensure it exposes a health endpoint.
+- Configure its Docker Compose health check to call the correct endpoint.
+- Do not assume a service is healthy just because its container is running.
+
+Validate the Compose configuration and, where possible, rebuild and start the services to verify their health.
+
+Do not invent service names, ports, environment variables, or commands. Use the existing repository as the source of truth.
+
+**Result / Fixes:**
+
+The callback receiver initially did not expose a dedicated health endpoint.
+
+This was fixed by:
+- Adding `GET /health` to the callback receiver.
+- Updating its Docker Compose health check to target that endpoint.
+- Rebuilding the callback receiver.
+- Confirming that the endpoint returns HTTP 200.
+- Confirming that Docker Compose reports the callback receiver as healthy.
+
+Additionally, the remaining `datetime.utcnow()` calls were replaced with UTC-aware clock reads while keeping timestamps naive for compatibility with the existing database.
+
+Ruff, the full test suite, and `git diff --check` passed.

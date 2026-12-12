@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text
@@ -21,8 +21,8 @@ class Account(Base):
     blocked_until = Column(DateTime, nullable=True)
     daily_spent_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     daily_limit_reset_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
     wallet = relationship(
         "Wallet", back_populates="account", uselist=False, cascade="all, delete-orphan"
@@ -39,8 +39,8 @@ class Wallet(Base):
     currency = Column(String(3), nullable=False, default="EGP")
     available_balance = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     held_balance = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
     account = relationship("Account", back_populates="wallet")
     ledger_entries = relationship(
@@ -64,7 +64,7 @@ class LedgerEntry(Base):
     amount = Column(Numeric(12, 2), nullable=False)
     balance_after = Column(Numeric(12, 2), nullable=False)
     description = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False, index=True)
 
     wallet = relationship("Wallet", back_populates="ledger_entries")
 
@@ -82,8 +82,8 @@ class Hold(Base):
     amount = Column(Numeric(12, 2), nullable=False)
     status = Column(String(20), nullable=False, default="HELD")  # HELD, CAPTURED, RELEASED
     expires_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
     wallet = relationship("Wallet", back_populates="holds")
 
@@ -96,7 +96,7 @@ class Biller(Base):
     name = Column(String(100), nullable=False)
     protocol = Column(String(32), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
     services = relationship("BillerService", back_populates="biller", cascade="all, delete-orphan")
 
@@ -173,8 +173,8 @@ class Payment(Base):
     total_amount = Column(Numeric(12, 2), nullable=False)
     status = Column(String(32), nullable=False, default="INITIATED")
     retry_count = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False, index=True)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
 
 class PaymentStatusHistory(Base):
@@ -188,7 +188,7 @@ class PaymentStatusHistory(Base):
     to_status = Column(String(32), nullable=False)
     trigger_event = Column(String(64), nullable=False)
     reason = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
 
 class BillerCallback(Base):
@@ -199,7 +199,7 @@ class BillerCallback(Base):
     callback_reference = Column(String(128), unique=True, nullable=False)
     payload_json = Column(Text, nullable=False)
     status = Column(String(32), nullable=False)
-    received_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    received_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
 
 class SettlementFile(Base):
@@ -213,7 +213,7 @@ class SettlementFile(Base):
     matched_count = Column(Integer, nullable=False, default=0)
     discrepancy_count = Column(Integer, nullable=False, default=0)
     status = Column(String(32), nullable=False, default="PROCESSED")
-    processed_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    processed_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
 
 class ReconciliationDiscrepancy(Base):
@@ -229,7 +229,7 @@ class ReconciliationDiscrepancy(Base):
     expected_amount = Column(Numeric(12, 2), nullable=True)
     settled_amount = Column(Numeric(12, 2), nullable=True)
     resolution_status = Column(String(32), nullable=False, default="PENDING_REVIEW")
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
 
 class Notification(Base):
@@ -243,7 +243,7 @@ class Notification(Base):
     message_body = Column(Text, nullable=False)
     status = Column(String(20), nullable=False, default="PENDING")
     retry_count = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
 
 class SystemConfiguration(Base):
@@ -253,7 +253,7 @@ class SystemConfiguration(Base):
     config_key = Column(String(64), unique=True, nullable=False)
     config_value = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
 
 class AuditLog(Base):
@@ -267,4 +267,4 @@ class AuditLog(Base):
     old_values_json = Column(Text, nullable=True)
     new_values_json = Column(Text, nullable=True)
     ip_address = Column(String(45), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False, index=True)

@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional, Tuple
 
@@ -298,7 +298,7 @@ class AccountsWalletService:
 
         wallet.held_balance -= hold.amount
         hold.status = "CAPTURED"
-        hold.updated_at = datetime.utcnow()
+        hold.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
         total_ledger_balance = wallet.available_balance + wallet.held_balance
         entry = LedgerEntry(
@@ -335,7 +335,7 @@ class AccountsWalletService:
         wallet.held_balance -= hold.amount
         wallet.available_balance += hold.amount
         hold.status = "RELEASED"
-        hold.updated_at = datetime.utcnow()
+        hold.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
         self._log_audit(
             actor_id=wallet.account_id,
