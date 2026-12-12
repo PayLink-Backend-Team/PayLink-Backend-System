@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict
 
@@ -21,7 +21,7 @@ class ReconciliationService:
 
         settlement = SettlementFile(
             biller_id=biller_id,
-            settlement_date=datetime.utcnow(),
+            settlement_date=datetime.now(timezone.utc).replace(tzinfo=None),
             file_name=file_name,
             total_records=len(rows),
             status="PROCESSED",

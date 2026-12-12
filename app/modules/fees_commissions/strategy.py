@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Optional, Tuple
 
@@ -54,7 +54,7 @@ class PromotionalFeeStrategy(FeeStrategy):
         self.promo_end = promo_end
 
     def calculate_fee(self, amount: Decimal) -> Decimal:
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         if self.promo_start and self.promo_end and self.promo_start <= now <= self.promo_end:
             return Decimal("0.00")
         return self.base_strategy.calculate_fee(amount)

@@ -10,6 +10,11 @@ app = FastAPI(
 )
 
 
+@app.get("/health")
+def health():
+    return {"status": "healthy"}
+
+
 class CallbackRequest(BaseModel):
     payment_reference: str
     provider_reference: str
