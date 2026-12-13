@@ -58,6 +58,8 @@ services:
     build:
       context: ./mocks/electroco
       dockerfile: Dockerfile
+    ports:
+      - "8001:8000"
     healthcheck:
       test:
         - CMD
@@ -74,6 +76,8 @@ services:
     build:
       context: ./mocks/aquaco
       dockerfile: Dockerfile
+    ports:
+      - "8002:8000"
     healthcheck:
       test:
         - CMD
@@ -90,6 +94,8 @@ services:
     build:
       context: ./mocks/topupnet
       dockerfile: Dockerfile
+    ports:
+      - "8003:8000"
     healthcheck:
       test:
         - CMD
