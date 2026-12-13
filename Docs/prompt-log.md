@@ -32,6 +32,9 @@ This log documents interactions with AI tools throughout Phase 1 (Requirements, 
 | 2026-12-13 | Mohamed Salah | Phase 2 – Backend Development / Biller Integration | ChatGPT – GPT-6 | BILLER-P01 | Guided the step-by-step implementation of ElectroCo, AquaCo, and TopUpNet adapters on the shared BillerAdapter interface, including error and timeout handling. | [Accepted / Fixed – add reason] |
 | 2026-12-13 | Mohamed Salah | Phase 2 – DevOps / Biller Integration | ChatGPT – GPT-6 | BILLER-P02 | Guided the integration of the TopUpNet mock and callback receiver into Docker Compose, including networking, environment variables, health checks, and verification. | [Accepted / Fixed – add reason] |
 | 2026-12-13 | Mohamed Salah | Phase 2 – Quality Assurance / DevOps | ChatGPT – GPT-6 | BILLER-P03 | Guided local validation of the existing CI checks: Ruff, Pytest, coverage threshold, Docker Compose configuration, and Docker image builds. | [Accepted / Fixed – add reason] |
+| 2026-12-13 | Mohamed Salah | Phase 2 – Biller Integration Review | Claude – Claude Sonnet 5.5 | BILLER-P04 | Reviewed PR #15 against the team plan and the brief. Found that the orchestrator still confirmed every payment without calling a biller, and that the factory, callback endpoint and adapter tests were missing. | Accepted – The findings were used to define the work in BILLER-P05. |
+| 2026-12-13 | Mohamed Salah | Phase 2 – Biller Integration | Claude – Claude Sonnet 5.5 | BILLER-P05 | Added BillerAdapterFactory, connected the adapters to PaymentOrchestrator, added the TopUpNet callback endpoint, and wrote adapter tests and Hard Cases 2, 3, 6 and 8. | Fixed – The first attempt went beyond the requested scope (RabbitMQ, workers and notifications, which belong to a later stage). It was stopped, and only the three requested items were kept. |
+
 ---
 
 ## Detailed Prompts
@@ -1102,3 +1105,64 @@ Do not modify the existing CI workflow simply to make the checks pass. The imple
 **Expected result:**
 
 A complete local validation of the existing CI quality-check pipeline, confirming that linting, automated tests, coverage, Docker Compose configuration, and all required Docker image builds succeed.
+
+---
+
+## BILLER-P04 – Phase 2 Biller Integration Review
+
+**Author:** Mohamed Salah  
+**Date:** 13/12/2026  
+**Stage:** Phase 2 – Biller Integration Review  
+**Tool:** Claude – Claude Sonnet 5.5
+
+**Prompt:**
+
+*(Translated from Arabic and organised in the log format.)*
+
+We are building the PayLink project. I am Salah, and the attached material shows my part in Phase 2.
+
+Attached:
+
+- The team Phase 2 plan.
+- The student brief.
+- A screenshot of a review of PR #15.
+
+Read the project repository now.
+
+**Result / Fixes:**
+
+The review found that `PaymentOrchestrator` still confirmed every payment without calling a biller, and that the adapter factory, the TopUpNet callback endpoint, and the adapter tests were missing.
+
+The findings were accepted and used to define the work in BILLER-P05.
+
+---
+
+## BILLER-P05 – Adapter Wiring, TopUpNet Callback and Hard Case Tests
+
+**Author:** Mohamed Salah  
+**Date:** 13/12/2026  
+**Stage:** Phase 2 – Biller Integration  
+**Tool:** Claude – Claude Sonnet 5.5
+
+**Prompt:**
+
+*(Translated from Arabic and organised in the log format. The required items come from the attached screenshot.)*
+
+Complete the work that is still missing. Do not create a new branch. Add the changes to the existing one in a new commit.
+
+The work should:
+
+1. Add `BillerAdapterFactory` and connect it to `PaymentOrchestrator`, so that payments call the mock billers (`UNKNOWN` on timeout, `FAILED -> REFUNDED` on refusal).
+2. Add the TopUpNet callback endpoint and ignore duplicate calls.
+3. Write tests for the adapters and for Hard Cases #2, #3, #6 and #8.
+
+Important requirements (sent as a correction):
+
+- Implement only the items listed above.
+- Do not include the Phase 3 work.
+
+**Result / Fixes:**
+
+The first attempt went beyond the requested scope by adding RabbitMQ, background workers and notifications. It was stopped, and only the three requested items were kept.
+
+Ruff and the full test suite passed on Python 3.14 (45 tests). The payment flow was also tried against the mock billers using SQLite; it was not tried on SQL Server or Docker.
