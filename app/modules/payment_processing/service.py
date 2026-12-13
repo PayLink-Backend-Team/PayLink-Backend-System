@@ -1,69 +1,49 @@
-import threading
+import asyncio
+import logging
 import time
-import uuid
-from contextlib import nullcontext
 from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Account, Payment, PaymentStatusHistory, Wallet
+from app.core.config import settings
+from app.models import Account, Biller, BillerService, Payment
 from app.modules.accounts_wallet.service import (
     AccountsWalletService,
     InsufficientFundsError,
     WalletNotFoundError,
 )
+from app.modules.biller_integration.factory import BillerAdapterFactory, UnsupportedBillerError
+from app.modules.biller_integration.interfaces import (
+    BillerAdapter,
+    BillerPaymentResult,
+    BillerPaymentStatus,
+)
 from app.modules.fees_commissions.service import FeeService
 from app.modules.fraud_checks.service import FraudService, FraudValidationError
-from app.modules.payment_processing.state_machine import (
-    PaymentStateMachine,
-    PaymentStatus,
-)
+from app.modules.payment_processing.locking import transaction_guard
+from app.modules.payment_processing.settlement import PaymentSettlement, record_transition
+from app.modules.payment_processing.state_machine import PaymentStatus
 
-# Used ONLY for SQLite StaticPool in-memory unit tests (SQL Server uses WITH (UPDLOCK, ROWLOCK))
-_SQLITE_ONLY_LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
+
+_IN_FLIGHT = ("INITIATED", "FUNDS_HELD", "SENT_TO_BILLER")
 
 
 class PaymentOrchestrator:
+    """Runs a payment in two short transactions with the biller call between them.
+
+    1. Lock the wallet, validate, hold the funds, mark SENT_TO_BILLER, commit.
+    2. Call the biller with no database lock held.
+    3. Settle the outcome in a second transaction.
+    """
+
     def __init__(self, db: Session):
         self.db = db
         self.wallet_service = AccountsWalletService(db)
         self.fee_service = FeeService(db)
         self.fraud_service = FraudService(db)
-
-    def _record_transition(
-        self,
-        payment: Payment,
-        sm: PaymentStateMachine,
-        target: PaymentStatus,
-        trigger: str,
-        reason: str,
-    ) -> None:
-        old_status = sm.current_status.value
-        sm.transition_to(target)
-        payment.status = target.value
-        self.db.add(
-            PaymentStatusHistory(
-                payment_id=payment.id,
-                from_status=old_status,
-                to_status=target.value,
-                trigger_event=trigger,
-                reason=reason,
-            )
-        )
-        self.db.flush()
-
-    def _await_settled_idempotent_payment(self, idempotency_key: str) -> Optional[Payment]:
-        for _ in range(25):
-            self.db.expire_all()
-            existing = (
-                self.db.query(Payment).filter(Payment.idempotency_key == idempotency_key).first()
-            )
-            if existing and existing.status not in ("INITIATED", "FUNDS_HELD", "SENT_TO_BILLER"):
-                return existing
-            time.sleep(0.02)
-        return self.db.query(Payment).filter(Payment.idempotency_key == idempotency_key).first()
 
     def process_payment(
         self,
@@ -74,10 +54,8 @@ class PaymentOrchestrator:
         idempotency_key: str,
         agent_id: Optional[str] = None,
     ) -> Payment:
-        dialect_name = self.db.bind.dialect.name if self.db.bind else ""
-        ctx = _SQLITE_ONLY_LOCK if dialect_name == "sqlite" else nullcontext()
-        with ctx:
-            return self._process_payment_tx(
+        with transaction_guard(self.db):
+            payment, adapter = self._hold_and_mark_sent(
                 customer_id=customer_id,
                 biller_service_id=biller_service_id,
                 bill_reference=bill_reference,
@@ -86,31 +64,89 @@ class PaymentOrchestrator:
                 agent_id=agent_id,
             )
 
-    def _process_payment_tx(
+        if payment is None:  # duplicate request
+            return self._await_first_result(idempotency_key)
+        if adapter is None:  # rejected before reaching the biller
+            return payment
+
+        payment_id = payment.id
+        self.db.rollback()  # release the connection while waiting for the biller
+        result = self._submit(adapter, bill_reference, bill_amount, payment_id)
+        settled, _ = PaymentSettlement(self.db).apply(payment_id, result)
+        return settled
+
+    @staticmethod
+    def _submit(
+        adapter: BillerAdapter, bill_reference: str, amount: Decimal, payment_id: str
+    ) -> BillerPaymentResult:
+        try:
+            return asyncio.run(
+                adapter.submit_payment(
+                    customer_reference=bill_reference,
+                    amount=amount,
+                    payment_reference=payment_id,
+                )
+            )
+        except Exception as exc:  # unsure whether the biller was charged
+            logger.exception("Biller call failed for payment %s", payment_id)
+            return BillerPaymentResult(
+                payment_reference=payment_id,
+                status=BillerPaymentStatus.UNKNOWN,
+                message=f"Biller call failed: {type(exc).__name__}",
+            )
+
+    def _await_first_result(self, idempotency_key: str) -> Payment:
+        """Wait until the original request has an answer (or the biller accepted it)."""
+        self.db.rollback()
+        deadline = time.monotonic() + settings.BILLER_HTTP_TIMEOUT_SECONDS + 2
+        while True:
+            self.db.rollback()
+            existing = (
+                self.db.query(Payment)
+                .populate_existing()
+                .filter(Payment.idempotency_key == idempotency_key)
+                .one()
+            )
+            if (
+                existing.status not in _IN_FLIGHT
+                or existing.biller_transaction_id
+                or time.monotonic() >= deadline
+            ):
+                return existing
+            time.sleep(0.05)
+
+    def _hold_and_mark_sent(
         self,
         customer_id: str,
         biller_service_id: str,
         bill_reference: str,
         bill_amount: Decimal,
         idempotency_key: str,
-        agent_id: Optional[str] = None,
-    ) -> Payment:
-        # Step 1: Acquire UPDLOCK on Wallet FIRST before any shared read on Wallet/Payment
+        agent_id: Optional[str],
+    ) -> tuple[Optional[Payment], Optional[BillerAdapter]]:
+        # Acquire UPDLOCK on Wallet FIRST before any shared read on Wallet/Payment
         # to eliminate SQL Server S->U conversion deadlocks (Error 1205).
         try:
             wallet = self.wallet_service._lock_wallet_by_account(customer_id)
         except WalletNotFoundError as exc:
             raise ValueError(str(exc))
 
-        wallet_id = wallet.id
         account = self.db.query(Account).filter(Account.id == customer_id).first()
         if not account:
             raise ValueError(f"Customer account not found for {customer_id}")
 
-        # Step 2: Idempotency check under the wallet lock
-        existing = self.db.query(Payment).filter(Payment.idempotency_key == idempotency_key).first()
-        if existing:
-            return self._await_settled_idempotent_payment(idempotency_key) or existing
+        if self.db.query(Payment.id).filter(Payment.idempotency_key == idempotency_key).first():
+            self.db.rollback()
+            return None, None
+
+        biller_code = (
+            self.db.query(Biller.code)
+            .join(BillerService, BillerService.biller_id == Biller.id)
+            .filter(BillerService.id == biller_service_id)
+            .scalar()
+        )
+        if biller_code is None:
+            raise ValueError(f"Biller service not found: {biller_service_id}")
 
         fee_amount, total_amount, commission = self.fee_service.compute_fee_and_total(
             biller_service_id=biller_service_id,
@@ -118,7 +154,6 @@ class PaymentOrchestrator:
             is_agent=agent_id is not None,
         )
 
-        # Step 3: Insert Payment inside the active DB transaction, handling concurrent IntegrityError
         payment = Payment(
             idempotency_key=idempotency_key,
             customer_id=customer_id,
@@ -136,58 +171,33 @@ class PaymentOrchestrator:
             self.db.flush()
         except IntegrityError:
             self.db.rollback()
-            settled = self._await_settled_idempotent_payment(idempotency_key)
-            if settled:
-                return settled
-            raise
-
-        sm = PaymentStateMachine(PaymentStatus.INITIATED)
+            return None, None
 
         try:
+            adapter = BillerAdapterFactory.create(biller_code)
             self.fraud_service.validate_payment(
                 account=account, amount=bill_amount, current_payment_id=payment.id
             )
             self.wallet_service.hold_funds(
-                wallet_id=wallet_id, payment_id=payment.id, amount=total_amount, commit=False
+                wallet_id=wallet.id, payment_id=payment.id, amount=total_amount, commit=False
             )
-            self._record_transition(
-                payment, sm, PaymentStatus.FUNDS_HELD, "HOLD_FUNDS", "Fraud passed and funds held"
+            record_transition(
+                self.db,
+                payment,
+                PaymentStatus.FUNDS_HELD,
+                "HOLD_FUNDS",
+                "Fraud passed and funds held",
             )
-        except (FraudValidationError, InsufficientFundsError) as exc:
-            self._record_transition(
-                payment, sm, PaymentStatus.REJECTED, "VALIDATION_FAILED", str(exc)
+        except (UnsupportedBillerError, FraudValidationError, InsufficientFundsError) as exc:
+            record_transition(
+                self.db, payment, PaymentStatus.REJECTED, "VALIDATION_FAILED", str(exc)
             )
             self.db.commit()
             self.db.refresh(payment)
-            return payment
+            return payment, None
 
-        # Step 4: Dispatch to biller & finalize within the locked DB transaction
-        self._record_transition(
-            payment, sm, PaymentStatus.SENT_TO_BILLER, "DISPATCH_BILLER", "Sent to biller"
+        record_transition(
+            self.db, payment, PaymentStatus.SENT_TO_BILLER, "DISPATCH_BILLER", "Sent to biller"
         )
-        payment.biller_transaction_id = f"EXT-{uuid.uuid4().hex[:8].upper()}"
-        self._record_transition(
-            payment, sm, PaymentStatus.COMPLETED, "BILLER_CONFIRMED", "Biller confirmed payment"
-        )
-        self.wallet_service.capture_hold(
-            wallet_id=wallet_id,
-            payment_id=payment.id,
-            transaction_reference=f"PAY-{payment.id[:12]}",
-            commit=False,
-        )
-        account.daily_spent_amount += bill_amount
-
-        if agent_id and commission > Decimal("0.00"):
-            agent_wallet = self.db.query(Wallet).filter(Wallet.account_id == agent_id).first()
-            if agent_wallet:
-                self.wallet_service.credit_agent_commission(
-                    wallet_id=agent_wallet.id,
-                    payment_id=payment.id,
-                    commission_amount=commission,
-                    transaction_reference=f"COM-{payment.id[:12]}",
-                    commit=False,
-                )
-
         self.db.commit()
-        self.db.refresh(payment)
-        return payment
+        return payment, adapter

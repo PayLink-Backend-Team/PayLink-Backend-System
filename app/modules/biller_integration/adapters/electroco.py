@@ -1,0 +1,174 @@
+from decimal import Decimal
+from urllib.parse import quote
+
+import httpx
+
+from app.core.config import settings
+from app.modules.biller_integration.interfaces import (
+    BillerAdapter,
+    BillerPaymentResult,
+    BillerPaymentStatus,
+    BillInquiryResult,
+)
+
+
+class ElectroCoAdapter(BillerAdapter):
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        timeout: float | None = None,
+    ):
+        self.base_url = (
+            base_url or settings.ELECTROCO_BASE_URL
+        ).rstrip("/")
+
+        self.timeout = (
+            timeout
+            if timeout is not None
+            else settings.BILLER_HTTP_TIMEOUT_SECONDS
+        )
+
+    async def inquire_bill(
+        self,
+        customer_reference: str,
+    ) -> BillInquiryResult:
+
+        async with httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=self.timeout,
+        ) as client:
+
+            response = await client.get(
+                f"/api/v1/bills/{quote(customer_reference, safe='')}"
+            )
+
+            response.raise_for_status()
+
+            data = response.json()
+
+            return BillInquiryResult(
+                amount_due=Decimal(str(data["amount_due"])),
+                currency=data["currency"],
+                status=data["status"],
+            )
+
+    async def submit_payment(
+        self,
+        customer_reference: str,
+        amount: Decimal,
+        payment_reference: str,
+        callback_url: str | None = None,
+    ) -> BillerPaymentResult:
+
+        payload = {
+            "meter_number": customer_reference,
+            "amount": str(amount),
+            "payment_reference": payment_reference,
+        }
+
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=self.timeout,
+            ) as client:
+
+                response = await client.post(
+                    "/api/v1/payments",
+                    json=payload,
+                )
+
+                response.raise_for_status()
+
+                data = response.json()
+
+                return BillerPaymentResult(
+                    payment_reference=payment_reference,
+                    provider_reference=data.get("provider_reference"),
+                    status=(
+                        BillerPaymentStatus.CONFIRMED
+                        if data.get("status") == "CONFIRMED"
+                        else BillerPaymentStatus.UNKNOWN
+                    ),
+                    message=data.get("message", ""),
+                )
+
+        except httpx.TimeoutException:
+            return BillerPaymentResult(
+                payment_reference=payment_reference,
+                status=BillerPaymentStatus.UNKNOWN,
+                message="ElectroCo request timed out; payment status is unknown.",
+            )
+
+        except httpx.HTTPStatusError as exc:
+
+            response_status = exc.response.status_code
+
+            # A timeout response or server error may leave
+            # the actual payment result uncertain.
+            result_status = (
+                BillerPaymentStatus.UNKNOWN
+                if response_status == 408 or response_status >= 500
+                else BillerPaymentStatus.FAILED
+            )
+
+            return BillerPaymentResult(
+                payment_reference=payment_reference,
+                status=result_status,
+                message=f"ElectroCo returned HTTP {response_status}.",
+            )
+
+        except httpx.RequestError as exc:
+            return BillerPaymentResult(
+                payment_reference=payment_reference,
+                status=BillerPaymentStatus.UNKNOWN,
+                message=f"ElectroCo connection error: {exc}",
+            )
+
+        except ValueError as exc:
+            return BillerPaymentResult(
+                payment_reference=payment_reference,
+                status=BillerPaymentStatus.UNKNOWN,
+                message=f"Invalid ElectroCo response: {exc}",
+            )
+
+    async def get_payment_status(
+        self,
+        payment_reference: str,
+    ) -> BillerPaymentResult:
+
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=self.timeout,
+            ) as client:
+
+                response = await client.get(
+                    f"/api/v1/payments/{quote(payment_reference, safe='')}/status"
+                )
+
+                response.raise_for_status()
+
+                data = response.json()
+
+                provider_status = data.get("status")
+
+                status = (
+                    BillerPaymentStatus.CONFIRMED
+                    if provider_status == "CONFIRMED"
+                    else BillerPaymentStatus.UNKNOWN
+                )
+
+                return BillerPaymentResult(
+                    payment_reference=payment_reference,
+                    provider_reference=data.get("provider_reference"),
+                    status=status,
+                    message=data.get("message", ""),
+                )
+
+        except (httpx.HTTPError, ValueError):
+            return BillerPaymentResult(
+                payment_reference=payment_reference,
+                status=BillerPaymentStatus.UNKNOWN,
+                message="Could not determine ElectroCo payment status.",
+            )
