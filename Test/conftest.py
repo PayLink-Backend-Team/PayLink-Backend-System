@@ -9,6 +9,8 @@ from sqlalchemy.pool import NullPool
 
 from app.core.database import Base, get_db
 from app.main import app
+from app.modules.biller_integration.factory import BillerAdapterFactory
+from app.modules.biller_integration.interfaces import BillerPaymentResult, BillerPaymentStatus
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "").strip()
 IS_SQLSERVER_TEST = TEST_DATABASE_URL.startswith("mssql")
@@ -62,3 +64,20 @@ def client(session_factory):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+class ConfirmingBiller:
+    """Stand-in biller so core payment tests do not need the mock servers."""
+
+    async def submit_payment(self, customer_reference, amount, payment_reference,
+                             callback_url=None):
+        return BillerPaymentResult(
+            payment_reference=payment_reference,
+            provider_reference=f"FAKE-{payment_reference[:8]}",
+            status=BillerPaymentStatus.CONFIRMED,
+        )
+
+
+@pytest.fixture(autouse=True)
+def fake_billers(monkeypatch):
+    monkeypatch.setattr(BillerAdapterFactory, "create", lambda code: ConfirmingBiller())

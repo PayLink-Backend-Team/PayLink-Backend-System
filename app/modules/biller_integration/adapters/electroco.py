@@ -85,7 +85,11 @@ class ElectroCoAdapter(BillerAdapter):
                 return BillerPaymentResult(
                     payment_reference=payment_reference,
                     provider_reference=data.get("provider_reference"),
-                    status=BillerPaymentStatus.CONFIRMED,
+                    status=(
+                        BillerPaymentStatus.CONFIRMED
+                        if data.get("status") == "CONFIRMED"
+                        else BillerPaymentStatus.UNKNOWN
+                    ),
                     message=data.get("message", ""),
                 )
 
@@ -119,6 +123,13 @@ class ElectroCoAdapter(BillerAdapter):
                 payment_reference=payment_reference,
                 status=BillerPaymentStatus.UNKNOWN,
                 message=f"ElectroCo connection error: {exc}",
+            )
+
+        except ValueError as exc:
+            return BillerPaymentResult(
+                payment_reference=payment_reference,
+                status=BillerPaymentStatus.UNKNOWN,
+                message=f"Invalid ElectroCo response: {exc}",
             )
 
     async def get_payment_status(
