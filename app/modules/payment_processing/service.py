@@ -23,7 +23,11 @@ from app.modules.biller_integration.interfaces import (
 from app.modules.fees_commissions.service import FeeService
 from app.modules.fraud_checks.service import FraudService, FraudValidationError
 from app.modules.payment_processing.locking import transaction_guard
-from app.modules.payment_processing.settlement import PaymentSettlement, record_transition
+from app.modules.payment_processing.settlement import (
+    PaymentSettlement,
+    record_event,
+    record_transition,
+)
 from app.modules.payment_processing.state_machine import PaymentStatus
 
 logger = logging.getLogger(__name__)
@@ -192,6 +196,7 @@ class PaymentOrchestrator:
             record_transition(
                 self.db, payment, PaymentStatus.REJECTED, "VALIDATION_FAILED", str(exc)
             )
+            record_event(self.db, payment, "payment.failed", str(exc))
             self.db.commit()
             self.db.refresh(payment)
             return payment, None

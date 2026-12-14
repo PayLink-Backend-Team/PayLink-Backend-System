@@ -3,6 +3,7 @@ minversion = "7.0"
 addopts = "-ra -q"
 testpaths = ["Test"]
 pythonpath = ["."]
+markers = ["integration: requires the RabbitMQ service configured by the environment"]
 
 [tool.ruff]
 line-length = 100
