@@ -4,11 +4,12 @@ Used by the request path and the TopUpNet callback, so a late or
 duplicate answer can never capture or release the same hold twice.
 """
 
+import json
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.models import Account, Payment, PaymentStatusHistory, Wallet
+from app.models import Account, OutboxEvent, Payment, PaymentStatusHistory, Wallet
 from app.modules.accounts_wallet.service import AccountsWalletService
 from app.modules.biller_integration.interfaces import BillerPaymentResult, BillerPaymentStatus
 from app.modules.payment_processing.locking import transaction_guard
@@ -38,6 +39,14 @@ def record_transition(
         )
     )
     db.flush()
+
+
+def record_event(db: Session, payment: Payment, event_type: str, message: str = "") -> None:
+    """Queue an outbox event in the same transaction as the payment outcome."""
+    payload = {"payment_id": payment.id, "status": payment.status}
+    if message:
+        payload["message"] = message
+    db.add(OutboxEvent(aggregate_id=payment.id, event_type=event_type, payload_json=json.dumps(payload)))
 
 
 class PaymentSettlement:
@@ -115,9 +124,12 @@ class PaymentSettlement:
                     commit=False,
                 )
 
+        record_event(self.db, payment, "payment.completed")
+
     def _fail_and_refund(self, payment: Payment, wallet: Wallet, reason: str) -> None:
         record_transition(self.db, payment, PaymentStatus.FAILED, "BILLER_REFUSED", reason)
         self.wallet_service.release_hold(wallet_id=wallet.id, payment_id=payment.id, commit=False)
         record_transition(
             self.db, payment, PaymentStatus.REFUNDED, "HOLD_RELEASED", "Held funds returned"
         )
+        record_event(self.db, payment, "payment.failed", reason)

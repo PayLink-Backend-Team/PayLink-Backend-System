@@ -246,6 +246,18 @@ class Notification(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
 
 
+class OutboxEvent(Base):
+    # Store events in the business transaction so a committed payment cannot lose its event.
+    __tablename__ = "outbox_events"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    aggregate_id = Column(String(36), nullable=False, index=True)
+    event_type = Column(String(100), nullable=False)
+    payload_json = Column(Text, nullable=False)
+    published_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False)
+
+
 class SystemConfiguration(Base):
     __tablename__ = "system_configurations"
 
