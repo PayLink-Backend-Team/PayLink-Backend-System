@@ -61,7 +61,7 @@ def publish_outbox(channel):
             if not route:
                 logger.error("No RabbitMQ route configured for event %s", event.event_type)
                 continue
-            confirmed = channel.basic_publish(
+            channel.basic_publish(
                 exchange=EXCHANGE,
                 routing_key=event.event_type,
                 body=event.payload_json,
@@ -72,9 +72,9 @@ def publish_outbox(channel):
                 ),
                 mandatory=True,
             )
-            if confirmed:
-                event.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
-                db.commit()
+            # Confirm mode raises for a nack or unroutable message; successful calls may return None.
+            event.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            db.commit()
     finally:
         db.close()
 
