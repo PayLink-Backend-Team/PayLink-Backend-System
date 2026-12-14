@@ -34,6 +34,7 @@ This log documents interactions with AI tools throughout Phase 1 (Requirements, 
 | 2026-12-13 | Mohamed Salah | Phase 2 – Quality Assurance / DevOps | ChatGPT – GPT-6 | BILLER-P03 | Guided local validation of the existing CI checks: Ruff, Pytest, coverage threshold, Docker Compose configuration, and Docker image builds. | [Accepted / Fixed – add reason] |
 | 2026-12-13 | Mohamed Salah | Phase 2 – Biller Integration Review | Claude – Claude Sonnet 5.5 | BILLER-P04 | Reviewed PR #15 against the team plan and the brief. Found that the orchestrator still confirmed every payment without calling a biller, and that the factory, callback endpoint and adapter tests were missing. | Accepted – The findings were used to define the work in BILLER-P05. |
 | 2026-12-13 | Mohamed Salah | Phase 2 – Biller Integration | Claude – Claude Sonnet 5.5 | BILLER-P05 | Added BillerAdapterFactory, connected the adapters to PaymentOrchestrator, added the TopUpNet callback endpoint, and wrote adapter tests and Hard Cases 2, 3, 6 and 8. | Fixed – The first attempt went beyond the requested scope (RabbitMQ, workers and notifications, which belong to a later stage). It was stopped, and only the three requested items were kept. |
+| **2026-12-14** | Hady | Phase 2 – CLI Client | Google Gemini (Antigravity) | PROD-P03 | Built `cli.py` with subcommands (`health`, `register`, `wallet`, `topup`, `billers`, `fee-preview`, `pay`, `status`, `interactive`) and `Test/test_cli.py` using `httpx.MockTransport`. | **Accepted** – Matches actual API endpoints (`/api/v1/accounts/register`, `/api/v1/wallets/{id}/top-up`, `/api/v1/payments/fee-preview`, `/api/v1/payments`), supports `Idempotency-Key`, and passes Ruff and Pytest cleanly. |
 
 ---
 
@@ -1166,3 +1167,24 @@ Important requirements (sent as a correction):
 The first attempt went beyond the requested scope by adding RabbitMQ, background workers and notifications. It was stopped, and only the three requested items were kept.
 
 Ruff and the full test suite passed on Python 3.14 (45 tests). The payment flow was also tried against the mock billers using SQLite; it was not tried on SQL Server or Docker.
+
+---
+
+### PROD-P03 – Simple CLI Client for PayLink Demo & Verification
+**Author:** Hady  
+**Tool:** Google Gemini (Antigravity)
+
+**Role:** Python Backend & CLI Engineer.
+
+**Context:**
+Phase 2 requires a simple command-line client or web page to interact with the PayLink backend (`cli.py`) for demoing registration, wallet top-up, biller listing, fee preview, bill payment, and payment status tracking.
+
+**Constraints:**
+1. Use `httpx` (already in `requirements.txt`) so no new dependencies are needed.
+2. Match the exact existing FastAPI routes in `PayLink-Backend-System` (`/api/v1/accounts/register`, `/api/v1/wallets/{id}/top-up`, `/api/v1/billers`, `/api/v1/payments/fee-preview`, `/api/v1/payments`, `/api/v1/support/payments/{id}`).
+3. Support both single CLI subcommands and an `interactive` demo menu, and auto-generate `Idempotency-Key` headers when paying.
+4. Include automated unit tests in `Test/test_cli.py` using `httpx.MockTransport` and pass `ruff check`.
+
+**Output Format:**
+`cli.py` at repository root and `Test/test_cli.py`.
+
