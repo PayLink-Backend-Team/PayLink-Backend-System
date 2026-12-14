@@ -4,6 +4,7 @@ sqlalchemy>=2.0,<2.1
 alembic
 pydantic-settings
 pyodbc
+pika>=1.3,<2
 pytest
 pytest-cov
 httpx

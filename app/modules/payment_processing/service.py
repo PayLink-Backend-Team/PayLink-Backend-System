@@ -1,3 +1,4 @@
+import json
 import threading
 import time
 import uuid
@@ -8,7 +9,7 @@ from typing import Optional
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Account, Payment, PaymentStatusHistory, Wallet
+from app.models import Account, OutboxEvent, Payment, PaymentStatusHistory, Wallet
 from app.modules.accounts_wallet.service import (
     AccountsWalletService,
     InsufficientFundsError,
@@ -157,6 +158,11 @@ class PaymentOrchestrator:
             self._record_transition(
                 payment, sm, PaymentStatus.REJECTED, "VALIDATION_FAILED", str(exc)
             )
+            self.db.add(OutboxEvent(
+                aggregate_id=payment.id,
+                event_type="payment.failed",
+                payload_json=json.dumps({"payment_id": payment.id, "status": payment.status, "message": str(exc)}),
+            ))
             self.db.commit()
             self.db.refresh(payment)
             return payment
@@ -188,6 +194,12 @@ class PaymentOrchestrator:
                     commit=False,
                 )
 
+        # Commit payment state and its event together to avoid losing notifications after success.
+        self.db.add(OutboxEvent(
+            aggregate_id=payment.id,
+            event_type="payment.completed",
+            payload_json=json.dumps({"payment_id": payment.id, "status": payment.status}),
+        ))
         self.db.commit()
         self.db.refresh(payment)
         return payment

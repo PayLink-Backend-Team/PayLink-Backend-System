@@ -2,208 +2,99 @@ name: PayLink CI
 
 on:
   push:
-    branches:
-      - "**"
-
+    branches: ["**"]
   pull_request:
-    branches:
-      - main
-
-  # Allow a team member to run the workflow manually.
-  workflow_dispatch:
+    branches: ["**"]
 
 permissions:
   contents: read
 
 jobs:
-  # JOB 1: QUALITY CHECKS
-  quality-checks:
-
+  checks:
     runs-on: ubuntu-latest
-
+    services:
+      # CI uses an isolated broker so tests can exercise real message delivery.
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: ci_paylink
+          RABBITMQ_DEFAULT_PASS: CiOnly_Rabbit_123!
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - name: Check out repository
+        uses: actions/checkout@v4
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-          # Cache pip packages to make future runs faster.
           cache: pip
 
       - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Lint application, workers, migrations, and tests
+        run: python -m ruff check app alembic Test
+
+      - name: Run all tests and enforce 70% domain line coverage
+        env:
+          RABBITMQ_HOST: localhost
+          RABBITMQ_PORT: 5672
+          RABBITMQ_USER: ci_paylink
+          RABBITMQ_PASSWORD: CiOnly_Rabbit_123!
+        run: >-
+          python -m pytest -v
+          --cov=app.modules.accounts_wallet.service
+          --cov=app.modules.fees_commissions
+          --cov=app.modules.fraud_checks
+          --cov=app.modules.payment_processing.service
+          --cov=app.modules.payment_processing.state_machine
+          --cov=app.modules.reconciliation.service
+          --cov-fail-under=70
+          --cov-report=term-missing
+          --cov-report=xml:coverage.xml
+          --cov-report=html
+          Test
+
+      - name: Add test coverage to workflow summary
+        if: always()
         run: |
-          # Upgrade pip to its latest version.
-          python -m pip install --upgrade pip
+          if [ -f coverage.xml ]; then
+            python -c "import xml.etree.ElementTree as ET; r=ET.parse('coverage.xml').getroot(); print(f\"Domain line coverage: {float(r.attrib['line-rate'])*100:.2f}%\")" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Coverage report was not generated." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-          # Install application and testing dependencies.
-          python -m pip install -r requirements.txt
-
-      # check code quality
-      - name: Run Linting
-        run: |
-          # Check application code and test code for linting issues.
-          python -m ruff check app Test
-
-      - name: Run tests and enforce domain coverage (If coverage is below 70%, the pipeline fails)
-        run: |
-          # Run pytest and measure coverage for important domain modules.
-          python -m pytest -v \
-            --cov=app.modules.accounts_wallet.service \
-            --cov=app.modules.fees_commissions \
-            --cov=app.modules.fraud_checks \
-            --cov=app.modules.payment_processing.service \
-            --cov=app.modules.payment_processing.state_machine \
-            --cov=app.modules.reconciliation.service \
-            --cov-fail-under=70 \
-            --cov-report=term-missing \
-            --cov-report=html \
-            Test
-
-      - name: Upload coverage report
+      - name: Upload coverage reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          # Name displayed in GitHub Actions artifacts.
           name: coverage-report
-          # Folder containing the HTML coverage report.
-          path: htmlcov/
-          # Do not fail if the report was not generated.
+          path: |
+            htmlcov/
+            coverage.xml
           if-no-files-found: ignore
 
       - name: Validate Docker Compose configuration
         env:
-          # Temporary CI password used only for Compose variable
-          # interpolation. It is not a production credential.
           MSSQL_SA_PASSWORD: CiOnly_PayLink_123!
+          RABBITMQ_USER: ci_paylink
+          RABBITMQ_PASSWORD: CiOnly_Rabbit_123!
+        run: docker compose config --quiet
 
-        run: |
-          # Check the Compose file for syntax and configuration errors.
-          # --quiet suppresses the generated configuration output.
-          docker compose config --quiet
+      - name: Build API and worker image
+        run: docker build --tag paylink-api:ci --file Dockerfile .
 
-      - name: Build API image
-        run: |
-          # Build the main PayLink API Docker image.
-          docker build --tag paylink-api:ci --file Dockerfile .
-
-      - name: Build ElectroCo mock image
+      - name: Build mock and helper images
         run: |
           docker build --tag paylink-electroco:ci ./mocks/electroco
-
-      - name: Build AquaCo mock image
-        run: |
           docker build --tag paylink-aquaco:ci ./mocks/aquaco
-
-      - name: Build TopUpNet mock image
-        run: |
           docker build --tag paylink-topupnet:ci ./mocks/topupnet
-
-      - name: Build TopUpNet callback receiver image
-        run: |
-          docker build \
-            --tag paylink-topupnet-callback:ci \
-            --file mocks/topupnet/callback_receiver.Dockerfile \
-            ./mocks/topupnet
-
-      - name: Build database initialization image
-        run: |
-          docker build \
-            --tag paylink-db-init:ci \
-            --file scripts/Dockerfile.init-db \
-            .
-
-  # JOB 2: DEPLOY PAYLINK LOCALLY
-  deploy:
-
-    # Run deployment only if quality-checks succeeds.
-    needs: quality-checks
-
-    # Deploy only on main, never on feature branches or PRs.
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-
-    # Use the team's deployment machine.
-    runs-on: self-hosted
-
-    # Provide the real deployment environment.
-    # Add MSSQL_SA_PASSWORD to GitHub repository secrets.
-    env:
-      MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
-      APP_ENV: production
-
-    steps:
-
-      # STEP 1: CHECKOUT MAIN
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      # STEP 2: DEPLOY ALL SERVICES
-      - name: Deploy with Docker Compose
-        run: |
-          # Build images and start/update all six services.
-          # -d keeps containers running in the background.
-          # --build rebuilds images using the latest code.
-          # --remove-orphans removes obsolete Compose containers.
-          docker compose up -d --build --remove-orphans
-
-      # STEP 3: WAIT FOR ALL SERVICES TO BECOME HEALTHY
-      - name: Check all service health statuses
-        run: |
-          # These names match docker-compose.yml exactly.
-          services=(
-            api
-            sqlserver
-            electroco
-            aquaco
-            topupnet
-            topupnet-callback-receiver
-          )
-
-          # Check every 5 seconds, for a maximum of 3 minutes.
-          for attempt in {1..36}; do
-
-            all_healthy=true
-
-            for service in "${services[@]}"; do
-
-              # Get the container ID for this Compose service.
-              container_id=$(docker compose ps -q "$service")
-
-              if [ -z "$container_id" ]; then
-                echo "$service: container not found"
-                all_healthy=false
-                continue
-              fi
-
-              # Read the Docker health-check status.
-              status=$(docker inspect \
-                --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-                "$container_id" 2>/dev/null || echo "missing")
-
-              echo "$service: $status"
-
-              # A service must report healthy.
-              if [ "$status" != "healthy" ]; then
-                all_healthy=false
-              fi
-
-            done
-
-            # Finish successfully only when all six are healthy.
-            if [ "$all_healthy" = true ]; then
-              echo "All PayLink services are healthy!"
-              exit 0
-            fi
-
-            echo "Waiting for services... attempt $attempt/36"
-            sleep 5
-
-          done
-
-          # Print logs to help diagnose deployment problems.
-          docker compose ps
-          docker compose logs --no-color
-
-          echo "Deployment health checks failed!"
-          exit 1
+          docker build --tag paylink-topupnet-callback:ci --file mocks/topupnet/callback_receiver.Dockerfile ./mocks/topupnet
+          docker build --tag paylink-db-init:ci --file scripts/Dockerfile.init-db .

@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
+from app.models import OutboxEvent
+
 
 def _setup_customer_and_service(client, initial_balance="1000.00"):
     acc = client.post(
@@ -33,7 +35,7 @@ def _setup_customer_and_service(client, initial_balance="1000.00"):
     return acc, srv
 
 
-def test_fee_preview_and_payment_idempotency_hard_case_1(client):
+def test_fee_preview_and_payment_idempotency_hard_case_1(client, db_session):
     acc, srv = _setup_customer_and_service(client, "1000.00")
 
     preview = client.post(
@@ -58,6 +60,11 @@ def test_fee_preview_and_payment_idempotency_hard_case_1(client):
     p2 = client.post("/api/v1/payments", json=payload, headers={"Idempotency-Key": "idemp-001"})
     assert p2.status_code == 201
     assert p2.json()["id"] == p1.json()["id"]
+
+    # The payment result and its asynchronous event are persisted exactly once.
+    events = db_session.query(OutboxEvent).filter_by(aggregate_id=p1.json()["id"]).all()
+    assert len(events) == 1
+    assert events[0].event_type == "payment.completed"
 
     wallet = client.get(f"/api/v1/wallets/{acc['wallet']['id']}").json()
     assert Decimal(str(wallet["available_balance"])) == Decimal("647.50")
