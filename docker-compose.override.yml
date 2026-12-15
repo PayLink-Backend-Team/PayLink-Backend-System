@@ -8,6 +8,14 @@ x-worker: &worker
 x-database-url: &database-url "mssql+pyodbc://sa:${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}@sqlserver:1433/paylink_db?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
 
 services:
+  api:
+    environment:
+      ELECTROCO_HMAC_SECRET: ${ELECTROCO_HMAC_SECRET:-local-dev-electroco-secret}
+
+  electroco:
+    environment:
+      ELECTROCO_HMAC_SECRET: ${ELECTROCO_HMAC_SECRET:-local-dev-electroco-secret}
+
   notification-worker:
     <<: *worker
     command: ["python", "-m", "app.workers.notification_worker"]
@@ -27,6 +35,7 @@ services:
     environment:
       DATABASE_URL: *database-url
       RABBITMQ_HOST: rabbitmq
+      ELECTROCO_HMAC_SECRET: ${ELECTROCO_HMAC_SECRET:-local-dev-electroco-secret}
       RABBITMQ_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     depends_on:

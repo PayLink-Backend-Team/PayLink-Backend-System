@@ -4,6 +4,11 @@ from urllib.parse import quote
 import httpx
 
 from app.core.config import settings
+from app.modules.biller_integration.adapters.electroco_signing import (
+    ElectroCoSigner,
+    from_piasters,
+    to_piasters,
+)
 from app.modules.biller_integration.interfaces import (
     BillerAdapter,
     BillerPaymentResult,
@@ -18,7 +23,10 @@ class ElectroCoAdapter(BillerAdapter):
         self,
         base_url: str | None = None,
         timeout: float | None = None,
+        secret: str | None = None,
     ):
+        self.signer = ElectroCoSigner(secret or settings.ELECTROCO_HMAC_SECRET)
+
         self.base_url = (
             base_url or settings.ELECTROCO_BASE_URL
         ).rstrip("/")
@@ -40,7 +48,8 @@ class ElectroCoAdapter(BillerAdapter):
         ) as client:
 
             response = await client.get(
-                f"/api/v1/bills/{quote(customer_reference, safe='')}"
+                f"/api/v2/bills/{quote(customer_reference, safe='')}",
+                auth=self.signer,
             )
 
             response.raise_for_status()
@@ -48,9 +57,9 @@ class ElectroCoAdapter(BillerAdapter):
             data = response.json()
 
             return BillInquiryResult(
-                amount_due=Decimal(str(data["amount_due"])),
+                amount_due=from_piasters(data["amountDuePiasters"]),
                 currency=data["currency"],
-                status=data["status"],
+                status=data["billStatus"],
             )
 
     async def submit_payment(
@@ -62,9 +71,9 @@ class ElectroCoAdapter(BillerAdapter):
     ) -> BillerPaymentResult:
 
         payload = {
-            "meter_number": customer_reference,
-            "amount": str(amount),
-            "payment_reference": payment_reference,
+            "meterId": customer_reference,
+            "amountPiasters": to_piasters(amount),
+            "transactionRef": payment_reference,
         }
 
         try:
@@ -74,8 +83,9 @@ class ElectroCoAdapter(BillerAdapter):
             ) as client:
 
                 response = await client.post(
-                    "/api/v1/payments",
+                    "/api/v2/payments",
                     json=payload,
+                    auth=self.signer,
                 )
 
                 response.raise_for_status()
@@ -84,10 +94,10 @@ class ElectroCoAdapter(BillerAdapter):
 
                 return BillerPaymentResult(
                     payment_reference=payment_reference,
-                    provider_reference=data.get("provider_reference"),
+                    provider_reference=data.get("providerRef"),
                     status=(
                         BillerPaymentStatus.CONFIRMED
-                        if data.get("status") == "CONFIRMED"
+                        if data.get("state") == "CONFIRMED"
                         else BillerPaymentStatus.UNKNOWN
                     ),
                     message=data.get("message", ""),
@@ -144,14 +154,15 @@ class ElectroCoAdapter(BillerAdapter):
             ) as client:
 
                 response = await client.get(
-                    f"/api/v1/payments/{quote(payment_reference, safe='')}/status"
+                    f"/api/v2/payments/{quote(payment_reference, safe='')}/status",
+                    auth=self.signer,
                 )
 
                 response.raise_for_status()
 
                 data = response.json()
 
-                provider_status = data.get("status")
+                provider_status = data.get("state")
 
                 status = (
                     BillerPaymentStatus.CONFIRMED
@@ -161,7 +172,7 @@ class ElectroCoAdapter(BillerAdapter):
 
                 return BillerPaymentResult(
                     payment_reference=payment_reference,
-                    provider_reference=data.get("provider_reference"),
+                    provider_reference=data.get("providerRef"),
                     status=status,
                     message=data.get("message", ""),
                 )
