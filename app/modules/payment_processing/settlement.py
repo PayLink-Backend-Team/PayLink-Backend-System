@@ -91,6 +91,7 @@ class PaymentSettlement:
             record_transition(
                 self.db, payment, PaymentStatus.UNKNOWN, "BILLER_TIMEOUT", result.message
             )
+            record_event(self.db, payment, "payment.unknown", result.message)
         # ACCEPTED: stay in SENT_TO_BILLER until the callback arrives.
 
     def _complete(self, payment: Payment, wallet: Wallet) -> None:
