@@ -36,6 +36,7 @@ This log documents interactions with AI tools throughout Phase 1 (Requirements, 
 | 2026-12-13 | Mohamed Salah | Phase 2 – Biller Integration | Claude – Claude Sonnet 5.5 | BILLER-P05 | Added BillerAdapterFactory, connected the adapters to PaymentOrchestrator, added the TopUpNet callback endpoint, and wrote adapter tests and Hard Cases 2, 3, 6 and 8. | Fixed – The first attempt went beyond the requested scope (RabbitMQ, workers and notifications, which belong to a later stage). It was stopped, and only the three requested items were kept. |
 | **2026-12-14** | Hady | Phase 2 – CLI Client | Google Gemini (Antigravity) | PROD-P03 | Built `cli.py` with subcommands (`health`, `register`, `wallet`, `topup`, `billers`, `fee-preview`, `pay`, `status`, `interactive`) and `Test/test_cli.py` using `httpx.MockTransport`. | **Accepted** – Matches actual API endpoints (`/api/v1/accounts/register`, `/api/v1/wallets/{id}/top-up`, `/api/v1/payments/fee-preview`, `/api/v1/payments`), supports `Idempotency-Key`, and passes Ruff and Pytest cleanly. |
 | 2026-12-15 | Mohamed Salah | Phase 2 – Event-Driven Evolution | Claude – Claude Sonnet 5.5 | EVT-P01 | Added notification delivery with three retries, a reconciliation worker fed by `payment.unknown` events with the 1/5/15 minute schedule, and tests including Hard Case 5. | Pending – to be reviewed by the author before merge. |
+| 2026-12-15 | Mohamed Salah | Phase 2 – Change Request | Claude – Claude Sonnet 5.5 | CHG-P01 | Applied ElectroCo API v2 (new field names, piasters, HMAC-signed requests) to the adapter, the mock and configuration, with tests. | Pending – to be reviewed by the author before merge. |
 
 ---
 
@@ -1219,3 +1220,34 @@ The existing outbox and event worker already created `PENDING` notification rows
 Ruff and the test suite passed, including the RabbitMQ integration test against a local broker. The Docker stack and SQL Server were not run.
 
 Known limits: no real SMS or push gateway (a logging stand-in is used), one replica per worker is assumed, and the CSV settlement upload is still synchronous.
+
+---
+
+## CHG-P01 – ElectroCo API v2 Change Request
+
+**Author:** Mohamed Salah  
+**Date:** 15/12/2026  
+**Stage:** Phase 2 – Change Request  
+**Tool:** Claude – Claude Sonnet 5.5
+
+**Prompt:**
+
+*(Translated from Arabic and organised in the log format. The required items come from the attached team plan and the project brief.)*
+
+Implement ElectroCo v2 in a separate branch and pull request.
+
+1. New field names.
+2. Amounts in piasters.
+3. Every request signed with HMAC.
+
+Constraints:
+
+- Change only the ElectroCo integration, so the Git diff shows the change is isolated.
+- Do not change the work of Marina or Hady.
+- Review before pushing, and push only (no merge).
+
+**Result / Fixes:**
+
+The adapter, mock and configuration were updated; payment processing was not touched, and its end-to-end tests passed without edits. The brief gives no exact v2 contract, so the field names and signature format were chosen by the AI and documented in `Docs/electroco-v2.md`; they should be checked against any contract from the instructors.
+
+Ruff and the test suite passed, and the adapter was tried against the mock running on a local server. The Docker stack and SQL Server were not run.
