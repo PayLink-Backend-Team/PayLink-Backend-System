@@ -37,6 +37,7 @@ This log documents interactions with AI tools throughout Phase 1 (Requirements, 
 | **2026-12-14** | Hady | Phase 2 – CLI Client | Google Gemini (Antigravity) | PROD-P03 | Built `cli.py` with subcommands (`health`, `register`, `wallet`, `topup`, `billers`, `fee-preview`, `pay`, `status`, `interactive`) and `Test/test_cli.py` using `httpx.MockTransport`. | **Accepted** – Matches actual API endpoints (`/api/v1/accounts/register`, `/api/v1/wallets/{id}/top-up`, `/api/v1/payments/fee-preview`, `/api/v1/payments`), supports `Idempotency-Key`, and passes Ruff and Pytest cleanly. |
 | 2026-12-15 | Mohamed Salah | Phase 2 – Event-Driven Evolution | Claude – Claude Sonnet 5.5 | EVT-P01 | Added notification delivery with three retries, a reconciliation worker fed by `payment.unknown` events with the 1/5/15 minute schedule, and tests including Hard Case 5. | Pending – to be reviewed by the author before merge. |
 | 2026-12-16 | Mohamed Salah | Phase 2 – Design Patterns | ChatGPT – GPT-6 | PAT-P01 | Added an Observer-based transactional outbox event dispatcher and a Command object for biller status inquiries; added focused tests and corrected the architecture documentation. | Pending – CI and team review are required before merge. |
+| 2026-12-16 | Mohamed Salah | Phase 2 – Architecture Documentation | Claude – Claude Sonnet 5.5 | DOC-P01 | Added notes for each design pattern, ADR-004 (architecture style), ADR-005 (data ownership), a quality analysis page, and corrected class names in ADR-001. | Pending – to be reviewed by the author before merge. |
 
 ---
 
@@ -1222,6 +1223,37 @@ Ruff and the test suite passed, including the RabbitMQ integration test against 
 Known limits: no real SMS or push gateway (a logging stand-in is used), one replica per worker is assumed, and the CSV settlement upload is still synchronous.
 
 
-### PAT-P01 – Observer and Command Pattern Implementation
+## PAT-P01 – Observer and Command Pattern Implementation
+
+**Author:** Mohamed Salah  
+**Date:** 16/12/2026  
+**Stage:** Phase 2 – Design Patterns  
+**Tool:** ChatGPT – GPT-6
+
+**Prompt:**
 
 Implement the missing Observer and Command behavior without changing payment settlement rules, wallet ledger operations, idempotency, or the transactional outbox boundary. The Observer must add its outbox record to the caller's active SQLAlchemy session so it commits or rolls back with the payment. The Command must wrap the biller's existing payment-status inquiry only; it must never resubmit a payment. Add focused tests and update the implementation map and architecture documentation.
+
+**Result / Fixes:**
+
+The first CI run failed on an unused test import, which was removed in a follow-up commit; the next run passed.
+
+
+---
+
+## DOC-P01 – Missing Architecture Documentation
+
+**Author:** Mohamed Salah  
+**Date:** 16/12/2026  
+**Stage:** Phase 2 – Architecture Documentation  
+**Tool:** Claude – Claude Sonnet 5.5
+
+**Prompt:**
+
+*(Translated from Arabic and organised in the log format. It followed a comparison of the repository with the team checklist.)*
+
+Add the missing items to the same branches.
+
+**Result / Fixes:**
+
+Added the pattern notes, ADR-004 and ADR-005 (both proposed until the team agrees), and the quality analysis. Performance is reported as not measured. The settlement CSV upload was left synchronous.
