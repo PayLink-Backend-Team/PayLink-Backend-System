@@ -20,33 +20,31 @@ The system therefore requires asynchronous communication and independent backgro
 
 ## Decision
 
-We decided to adopt **RabbitMQ** as the message broker for PayLink's event-driven architecture.
+We decided to adopt **RabbitMQ** for asynchronous communication in PayLink.
 
-RabbitMQ will use a durable Topic Exchange named:
+RabbitMQ uses a durable Topic Exchange named:
 
 `paylink.events`
 
-The system will publish events using routing keys to direct messages to the appropriate queues.
+Payment lifecycle events are stored in the SQL Server `outbox_events` table in the same transaction as the corresponding payment change. The event worker publishes committed records with publisher confirms and persistent delivery.
 
-The main consumers are:
+The durable queues are:
 
-**1. Reconciliation Worker**
+- `paylink.notifications` for `payment.completed` and `payment.failed`.
+- `paylink.reconciliation` for `payment.unknown`.
 
-Responsible for consuming payment events that require status verification and reconciliation.
+The reconciliation worker consumes the reconciliation queue, performs an immediate status inquiry, and schedules further inquiries after 1, 5, and 15 minutes. It must never resubmit an uncertain payment.
 
-**2. Notification Worker**
+### Notification delivery hand-off
 
-Responsible for consuming notification requests and delivering SMS or Push notifications.
+The current implementation uses two stages:
 
-We will also adopt the **Transactional Outbox Pattern** to ensure that business events are stored in SQL Server within the same database transaction as the associated business operation.
+1. The event worker consumes `paylink.notifications` and creates idempotent `PENDING` SMS and PUSH records in SQL Server. It acknowledges the RabbitMQ message only after the database transaction succeeds.
+2. The notification delivery worker polls the notification table and calls the provider adapter. It performs one initial attempt and up to three retries; exhausted records become `UNDELIVERED`.
 
-A dedicated Outbox Publisher will retrieve pending events and publish them to RabbitMQ.
+This SQL-backed hand-off deliberately separates durable event consumption from provider delivery retries. Therefore, the notification delivery worker is a database poller rather than a direct RabbitMQ consumer. The current `LoggingProvider` is a local stand-in, not a production SMS or push integration.
 
-For notification delivery, the worker will perform an initial attempt followed by up to three retries. If all attempts fail, the notification will be marked as `UNDELIVERED`.
-
-Messages will use persistent delivery, publisher confirmations, and manual consumer acknowledgements.
-
-Consumers must handle duplicate event delivery safely.
+Consumers and outbox publishing must be idempotent because RabbitMQ delivery is at least once. The Observer-based payment event subject delegates outbox persistence to an `OutboxEventObserver` within the active payment transaction.
 
 ## Consequences
 

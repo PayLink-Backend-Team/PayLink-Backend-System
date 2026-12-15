@@ -5,7 +5,6 @@ retries after 1, 5 and 15 minutes. A payment is never resubmitted and never
 refunded unless the biller itself reports a failure.
 """
 
-import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.models import Biller, BillerService, Payment
 from app.modules.biller_integration.factory import BillerAdapterFactory
 from app.modules.biller_integration.interfaces import BillerPaymentResult, BillerPaymentStatus
+from app.modules.payment_processing.commands import RetryPaymentCommand
 from app.modules.payment_processing.settlement import PaymentSettlement
 from app.modules.payment_processing.state_machine import PaymentStatus
 
@@ -66,7 +66,7 @@ class StatusInquiryService:
         self.db.rollback()  # no open transaction while waiting for the biller
         try:
             adapter = BillerAdapterFactory.create(biller_code)
-            result = asyncio.run(adapter.get_payment_status(payment_id))
+            result = RetryPaymentCommand(payment_id, adapter).execute()
         except Exception:
             logger.exception("Status inquiry failed for payment %s", payment_id)
             result = BillerPaymentResult(payment_id, BillerPaymentStatus.UNKNOWN)

@@ -36,6 +36,7 @@ This log documents interactions with AI tools throughout Phase 1 (Requirements, 
 | 2026-12-13 | Mohamed Salah | Phase 2 – Biller Integration | Claude – Claude Sonnet 5.5 | BILLER-P05 | Added BillerAdapterFactory, connected the adapters to PaymentOrchestrator, added the TopUpNet callback endpoint, and wrote adapter tests and Hard Cases 2, 3, 6 and 8. | Fixed – The first attempt went beyond the requested scope (RabbitMQ, workers and notifications, which belong to a later stage). It was stopped, and only the three requested items were kept. |
 | **2026-12-14** | Hady | Phase 2 – CLI Client | Google Gemini (Antigravity) | PROD-P03 | Built `cli.py` with subcommands (`health`, `register`, `wallet`, `topup`, `billers`, `fee-preview`, `pay`, `status`, `interactive`) and `Test/test_cli.py` using `httpx.MockTransport`. | **Accepted** – Matches actual API endpoints (`/api/v1/accounts/register`, `/api/v1/wallets/{id}/top-up`, `/api/v1/payments/fee-preview`, `/api/v1/payments`), supports `Idempotency-Key`, and passes Ruff and Pytest cleanly. |
 | 2026-12-15 | Mohamed Salah | Phase 2 – Event-Driven Evolution | Claude – Claude Sonnet 5.5 | EVT-P01 | Added notification delivery with three retries, a reconciliation worker fed by `payment.unknown` events with the 1/5/15 minute schedule, and tests including Hard Case 5. | Pending – to be reviewed by the author before merge. |
+| 2026-12-16 | Mohamed Salah | Phase 2 – Design Patterns | ChatGPT – GPT-6 | PAT-P01 | Added an Observer-based transactional outbox event dispatcher and a Command object for biller status inquiries; added focused tests and corrected the architecture documentation. | Pending – CI and team review are required before merge. |
 
 ---
 
@@ -1219,3 +1220,8 @@ The existing outbox and event worker already created `PENDING` notification rows
 Ruff and the test suite passed, including the RabbitMQ integration test against a local broker. The Docker stack and SQL Server were not run.
 
 Known limits: no real SMS or push gateway (a logging stand-in is used), one replica per worker is assumed, and the CSV settlement upload is still synchronous.
+
+
+### PAT-P01 – Observer and Command Pattern Implementation
+
+Implement the missing Observer and Command behavior without changing payment settlement rules, wallet ledger operations, idempotency, or the transactional outbox boundary. The Observer must add its outbox record to the caller's active SQLAlchemy session so it commits or rolls back with the payment. The Command must wrap the biller's existing payment-status inquiry only; it must never resubmit a payment. Add focused tests and update the implementation map and architecture documentation.

@@ -10,7 +10,7 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
-The stack contains FastAPI, SQL Server, the one-shot database initializer, RabbitMQ, the event worker, ElectroCo, AquaCo, TopUpNet, and the TopUpNet callback receiver. API and worker use the internal `sqlserver` hostname for SQL Server and `rabbitmq` for the broker. Mocks are addressable by their Compose service names on the internal network.
+The stack contains FastAPI, SQL Server, the one-shot database initializer, RabbitMQ, the event worker, the notification worker, the reconciliation worker, ElectroCo, AquaCo, TopUpNet, and the TopUpNet callback receiver. The notification and reconciliation workers are added by `docker-compose.override.yml`, which Docker Compose loads automatically. API and workers use the internal `sqlserver` hostname for SQL Server; broker consumers connect to `rabbitmq`. Mocks are addressable by their Compose service names on the internal network.
 
 ## Health and verification
 
@@ -26,9 +26,26 @@ The worker health check verifies that it can open a TCP connection to RabbitMQ f
 
 SQL Server and RabbitMQ state use named persistent volumes. `docker compose down` stops containers and retains data. Do not use `docker compose down --volumes` unless intentionally deleting local database and broker data.
 
-## Event processing limits
+## Event processing and worker responsibilities
 
-The payment orchestrator stores completed and rejected outcomes and corresponding outbox events atomically. The worker publishes events with RabbitMQ publisher confirmation and persistent delivery. Duplicate notification events are safe: notification rows use stable IDs based on payment and channel. At this stage the worker records SMS and push notification intents as `PENDING`; delivery provider adapters and delivery retries are not implemented. A reconciliation queue is declared for `payment.unknown`, but no current payment path emits that event and there is no biller status adapter. The existing settlement CSV endpoint reconciles synchronously.
+The payment orchestrator records payment state changes and transactional outbox events in the same SQL transaction. The event worker publishes committed outbox rows to RabbitMQ using publisher confirms and persistent messages.
+
+- `event-worker`: publishes outbox rows and consumes `paylink.notifications`. It creates idempotent `PENDING` SMS and PUSH notification rows; it does not call an external delivery gateway.
+- `notification-worker`: polls the SQL notification table every `NOTIFICATION_RETRY_SECONDS` (default `30`) and calls the configured provider. The current `LoggingProvider` is a local stand-in that logs the message and masks all but the last four phone digits. A failed notification gets one initial attempt and up to three additional attempts before it becomes `UNDELIVERED`. Use `NOTIFICATION_DOWN_CHANNELS=SMS` to simulate an SMS provider outage.
+- `reconciliation-worker`: consumes `payment.unknown` from `paylink.reconciliation` and processes due status inquiries. The initial inquiry is immediate; subsequent retries occur after 1, 5, and 15 minutes. The worker queries the existing biller transaction and never resubmits the payment.
+
+This is a deliberate two-stage notification pipeline: RabbitMQ delivery is acknowledged after the notification intent is committed to SQL Server, while delivery retries are managed from the durable notification table. The notification delivery worker is therefore a database poller, not a direct RabbitMQ consumer.
+
+## Health and log checks for background workers
+
+The event worker has a TCP-based RabbitMQ health check; that check proves broker reachability, not successful message processing. The notification and reconciliation workers currently have Compose health checks disabled, so check that their containers are running and inspect their logs:
+
+```powershell
+docker compose ps
+docker compose logs --tail 100 event-worker notification-worker reconciliation-worker
+```
+
+A running container does not by itself prove that a message was processed. Verify the relevant notification status or payment status in the database when testing end-to-end behavior.
 
 ## CI checks
 
@@ -51,6 +68,12 @@ python -m pytest -v --cov=app.modules.accounts_wallet.service --cov=app.modules.
 
 The persistent volumes are retained during this process. Alembic schema changes are not automatically reversed when application code is rolled back. Back up SQL Server before upgrading and restore a compatible backup if required. Broker state also persists in `rabbitmq_data`; remove it only when intentionally discarding queued messages.
 
-## Requirements still awaiting implementation
+## Remaining implementation and verification limits
 
-The repository's requirements document and accepted ADRs describe additional Phase 2 work that is not present in the code: payment calls to biller adapters, uncertain payment outcomes and status queries, callbacks, provider-backed notification delivery and retries, scheduled reconciliation, and authenticated/authorized protected operations. The Phase 2 assignment brief sections 3.4, 4.2, and 4.6 were not included in this repository; `PayLink_Phase1_Report.pdf` is a Phase 1 report, so those exact sections cannot be verified from the checked-in materials. The team should provide the Phase 2 brief and implement/verify those remaining product requirements against it.
+- `LoggingProvider` is a local logging stand-in. Production SMS and push gateway integrations, provider credentials, and delivery receipts are not implemented.
+- The TopUpNet callback endpoint validates the payment, biller, amount, and duplicate callback reference, but it does not currently authenticate the callback with a provider signature or shared-secret check. Do not expose it as a production webhook until the provider authentication contract is agreed and implemented.
+- CI uses SQLite for the application test suite by default and a temporary RabbitMQ service for broker tests. This does not prove that the full stack starts correctly against SQL Server on the deployment runner; verify the complete Compose deployment and inspect `db-init` logs after merge.
+- Confirm authentication and role-based authorization against the complete Phase 2 assignment brief before treating protected operations as production-ready.
+- The ElectroCo API v2 implementation is on the separate `feature/electroco-v2` branch and is not included in this event-worker branch. Its API contract was developed against the project's mock and must be checked against the instructor/vendor contract before integration.
+
+The Phase 2 assignment brief sections 3.4, 4.2, and 4.6 were not included in this repository. `PayLink_Phase1_Report.pdf` is a Phase 1 report, so those exact sections cannot be verified from the checked-in materials. The team should provide the Phase 2 brief and verify the remaining requirements against it.

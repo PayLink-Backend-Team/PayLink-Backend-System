@@ -4,15 +4,15 @@ Used by the request path and the TopUpNet callback, so a late or
 duplicate answer can never capture or release the same hold twice.
 """
 
-import json
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.models import Account, OutboxEvent, Payment, PaymentStatusHistory, Wallet
+from app.models import Account, Payment, PaymentStatusHistory, Wallet
 from app.modules.accounts_wallet.service import AccountsWalletService
 from app.modules.biller_integration.interfaces import BillerPaymentResult, BillerPaymentStatus
 from app.modules.payment_processing.locking import transaction_guard
+from app.modules.payment_processing.observers import payment_event_subject
 from app.modules.payment_processing.state_machine import PaymentStateMachine, PaymentStatus
 
 OPEN_STATUSES = (PaymentStatus.SENT_TO_BILLER.value, PaymentStatus.UNKNOWN.value)
@@ -42,11 +42,8 @@ def record_transition(
 
 
 def record_event(db: Session, payment: Payment, event_type: str, message: str = "") -> None:
-    """Queue an outbox event in the same transaction as the payment outcome."""
-    payload = {"payment_id": payment.id, "status": payment.status}
-    if message:
-        payload["message"] = message
-    db.add(OutboxEvent(aggregate_id=payment.id, event_type=event_type, payload_json=json.dumps(payload)))
+    """Notify payment-event observers inside the current business transaction."""
+    payment_event_subject.notify(db, payment, event_type, message)
 
 
 class PaymentSettlement:
