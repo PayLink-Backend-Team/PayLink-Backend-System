@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from app.modules.biller_integration.interfaces import BillerPaymentResult, BillerPaymentStatus
 from app.modules.payment_processing.commands import RetryPaymentCommand
 from app.modules.payment_processing.observers import (
-    OutboxEventObserver,
     PaymentEventSubject,
     PaymentObserver,
 )
