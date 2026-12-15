@@ -35,6 +35,7 @@ This log documents interactions with AI tools throughout Phase 1 (Requirements, 
 | 2026-12-13 | Mohamed Salah | Phase 2 – Biller Integration Review | Claude – Claude Sonnet 5.5 | BILLER-P04 | Reviewed PR #15 against the team plan and the brief. Found that the orchestrator still confirmed every payment without calling a biller, and that the factory, callback endpoint and adapter tests were missing. | Accepted – The findings were used to define the work in BILLER-P05. |
 | 2026-12-13 | Mohamed Salah | Phase 2 – Biller Integration | Claude – Claude Sonnet 5.5 | BILLER-P05 | Added BillerAdapterFactory, connected the adapters to PaymentOrchestrator, added the TopUpNet callback endpoint, and wrote adapter tests and Hard Cases 2, 3, 6 and 8. | Fixed – The first attempt went beyond the requested scope (RabbitMQ, workers and notifications, which belong to a later stage). It was stopped, and only the three requested items were kept. |
 | **2026-12-14** | Hady | Phase 2 – CLI Client | Google Gemini (Antigravity) | PROD-P03 | Built `cli.py` with subcommands (`health`, `register`, `wallet`, `topup`, `billers`, `fee-preview`, `pay`, `status`, `interactive`) and `Test/test_cli.py` using `httpx.MockTransport`. | **Accepted** – Matches actual API endpoints (`/api/v1/accounts/register`, `/api/v1/wallets/{id}/top-up`, `/api/v1/payments/fee-preview`, `/api/v1/payments`), supports `Idempotency-Key`, and passes Ruff and Pytest cleanly. |
+| 2026-12-15 | Mohamed Salah | Phase 2 – Event-Driven Evolution | Claude – Claude Sonnet 5.5 | EVT-P01 | Added notification delivery with three retries, a reconciliation worker fed by `payment.unknown` events with the 1/5/15 minute schedule, and tests including Hard Case 5. | Pending – to be reviewed by the author before merge. |
 
 ---
 
@@ -1188,3 +1189,33 @@ Phase 2 requires a simple command-line client or web page to interact with the P
 **Output Format:**
 `cli.py` at repository root and `Test/test_cli.py`.
 
+---
+
+## EVT-P01 – Notifications and Reconciliation Workers (Hard Case 5)
+
+**Author:** Mohamed Salah  
+**Date:** 15/12/2026  
+**Stage:** Phase 2 – Event-Driven Evolution  
+**Tool:** Claude – Claude Sonnet 5.5
+
+**Prompt:**
+
+*(Translated from Arabic and organised in the log format. The required items come from the attached team plan.)*
+
+Implement only Salah's part of the remaining Phase 2 work in the existing repository.
+
+1. Separate Notifications and Reconciliation into an independent worker through the message broker.
+2. Add the test for Hard Case #5 (SMS provider down when a payment completes).
+
+Constraints:
+
+- Do not change the work of Marina or Hady; anything added must be new.
+- Create the required branch, review the changes before pushing, and push only (no merge).
+
+**Result / Fixes:**
+
+The existing outbox and event worker already created `PENDING` notification rows, so they were reused. Added a delivery worker (retried three times, then `UNDELIVERED`) and a reconciliation worker. One line in `settlement.py` now publishes `payment.unknown`. The new workers are declared in `docker-compose.override.yml`.
+
+Ruff and the test suite passed, including the RabbitMQ integration test against a local broker. The Docker stack and SQL Server were not run.
+
+Known limits: no real SMS or push gateway (a logging stand-in is used), one replica per worker is assumed, and the CSV settlement upload is still synchronous.
