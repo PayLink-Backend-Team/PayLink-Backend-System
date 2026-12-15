@@ -167,8 +167,8 @@ classDiagram
         +pay(PaymentRequest request) BillerResponse
         +checkStatus(String reference) BillerResponse
     }
-    class BillerFactory {
-        +getAdapter(String biller_code) BillerAdapter
+    class BillerAdapterFactory {
+        +create(String biller_code) BillerAdapter
     }
 
     %% 2. Pattern: Strategy (Fee Calculations)
@@ -178,14 +178,13 @@ classDiagram
     }
 
     %% 3. Pattern: State (Payment Lifecycle)
-    class PaymentState {
-        <<interface>>
-        +handleHold(Payment payment)
-        +handleSendToBiller(Payment payment)
-        +handleBillerSuccess(Payment payment)
-        +handleBillerFailure(Payment payment)
-        +handleTimeout(Payment payment)
-        +handleRefund(Payment payment)
+    class PaymentStateMachine {
+        +PaymentStatus current_status
+        +transition_to(PaymentStatus target) PaymentStatus
+        +approve_manual_refund() PaymentStatus
+    }
+    class VALID_TRANSITIONS {
+        <<constant>>
     }
 
     %% 4. Pattern: Chain of Responsibility (Fraud Checks)
@@ -208,12 +207,20 @@ classDiagram
     %% 5. Pattern: Observer & Command (Decoupling)
     class PaymentObserver {
         <<interface>>
-        +onPaymentStateChanged(Payment payment)
+        +on_payment_state_changed(Payment payment, String event_type, String message)
+    }
+    class PaymentEventSubject {
+        +attach(PaymentObserver observer)
+        +detach(PaymentObserver observer)
+        +notify(Payment payment, String event_type, String message)
+    }
+    class OutboxEventObserver {
+        +on_payment_state_changed(Payment payment, String event_type, String message)
     }
     class RetryPaymentCommand {
-        -Payment payment
+        -String payment_id
         -BillerAdapter adapter
-        +execute() Boolean
+        +execute() BillerPaymentResult
     }
 
     %% Enums
@@ -273,13 +280,14 @@ classDiagram
     Payment "0..1" --> "*" ReconciliationDiscrepancy : audited_in
     Payment "1" --> "*" Notification : triggers
     Account "1" --> "*" AuditLog : logs_actions
-    Payment "1" --> "1" PaymentState : current_state
+    Payment ..> PaymentStateMachine : validates_transitions
+    PaymentStateMachine ..> VALID_TRANSITIONS : checks
 
     %% Pattern Implementations
     BillerAdapter <|.. ElectroCoAdapter : implements
     BillerAdapter <|.. AquaCoAdapter : implements
     BillerAdapter <|.. TopUpNetAdapter : implements
-    BillerFactory ..> BillerAdapter : creates
+    BillerAdapterFactory ..> BillerAdapter : creates
 
     FeeStrategy <|.. FixedFeeStrategy : implements
     FeeStrategy <|.. PercentageFeeStrategy : implements
@@ -289,4 +297,6 @@ classDiagram
     FraudCheckHandler <|-- VelocityHandler : extends
     FraudCheckHandler <|-- BlockedAccountHandler : extends
 
-    PaymentObserver <|.. NotificationService : implements
+    PaymentObserver <|.. OutboxEventObserver : implements
+    PaymentEventSubject o--> PaymentObserver : notifies
+    RetryPaymentCommand ..> BillerAdapter : queries_status
