@@ -1,5 +1,12 @@
 FROM mcr.microsoft.com/mssql/server:2025-latest
 
+# Normalize the script in the image even when the self-hosted runner checks
+# the repository out on Windows.
+USER root
 COPY scripts/init-db.sh /init-db.sh
+RUN sed -i 's/\r$//' /init-db.sh \
+    && chmod 0555 /init-db.sh
 
+# Keep the helper aligned with the SQL Server image's non-root runtime user.
+USER mssql
 ENTRYPOINT ["/bin/bash", "/init-db.sh"]
