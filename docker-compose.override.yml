@@ -1,0 +1,38 @@
+# Loaded automatically by `docker compose`. Adds the background workers.
+x-worker: &worker
+  build:
+    context: .
+    dockerfile: Dockerfile
+  restart: unless-stopped
+
+x-database-url: &database-url "mssql+pyodbc://sa:${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}@sqlserver:1433/paylink_db?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
+
+services:
+  notification-worker:
+    <<: *worker
+    command: ["python", "-m", "app.workers.notification_worker"]
+    environment:
+      DATABASE_URL: *database-url
+      NOTIFICATION_RETRY_SECONDS: ${NOTIFICATION_RETRY_SECONDS:-30}
+      NOTIFICATION_DOWN_CHANNELS: ${NOTIFICATION_DOWN_CHANNELS:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  reconciliation-worker:
+    <<: *worker
+    command: ["python", "-m", "app.workers.reconciliation_worker"]
+    environment:
+      DATABASE_URL: *database-url
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+    depends_on:
+      api:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      disable: true

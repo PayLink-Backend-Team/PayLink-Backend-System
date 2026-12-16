@@ -26,7 +26,7 @@ Each biller will have an independent adapter responsible for translating PayLink
 The adapters implement a shared payment interface that provides:
 
 - `submit_payment()`: Submit a payment request.
-- `check_payment_status()`: Retrieve the status of an existing payment.
+- `get_payment_status()`: Retrieve the status of an existing payment.
 
 Billers that support bill inquiry will additionally implement:
 
@@ -64,8 +64,8 @@ Using one generic integration implementation for all providers was rejected beca
 
 The architecture introduces:
 
-- `BaseBillerAdapter`
-- `BaseBillInquiryAdapter`
+- `BillerAdapter`
+- `BillInquiryAdapter`
 - `ElectroCoAdapter`
 - `AquaCoAdapter`
 - `TopUpNetAdapter`

@@ -4,9 +4,13 @@ PayLink is a FastAPI modular monolith backed by SQL Server. The API handles acco
 
 ## Architecture and events
 
-Payment state changes and their outbox events are committed in the same SQL transaction. The worker publishes confirmed outbox records to the durable `paylink.events` topic exchange. `payment.completed` and `payment.failed` events are routed to `paylink.notifications`; the worker creates idempotent pending SMS and push notification records. Delivery providers are not present, so pending records are not sent to customers yet. `paylink.reconciliation` is reserved for uncertain payment events; the current API has no biller status adapters or unknown payment outcome path to process such events.
+Payment state changes and their outbox events are committed in the same SQL transaction. The Observer-based event subject delegates outbox persistence to `OutboxEventObserver`; the outbox publisher then sends confirmed records to the durable RabbitMQ topic exchange `paylink.events`.
 
-The API preserves its current local payment behavior. It does not call the biller mocks yet. The existing CSV upload endpoint performs reconciliation synchronously.
+The event worker publishes outbox records and consumes the `paylink.notifications` queue. For `payment.completed` and `payment.failed`, it creates idempotent `PENDING` SMS and PUSH records in SQL Server. A separate notification worker polls those records and applies one initial delivery attempt plus up to three retries. The current `LoggingProvider` is a local stand-in that writes to application logs; it is not a live SMS or push gateway. Set `NOTIFICATION_DOWN_CHANNELS=SMS` to simulate an SMS outage, and `NOTIFICATION_RETRY_SECONDS` to change the polling interval (default: 30 seconds).
+
+The reconciliation worker consumes `payment.unknown` events and queries the existing biller payment status. It performs an immediate inquiry followed by retries after 1, 5, and 15 minutes. It never resubmits an uncertain payment; customer funds remain held until a definitive result is received. The `RetryPaymentCommand` encapsulates that status inquiry.
+
+The payment orchestrator calls the selected biller adapter, and the TopUpNet callback endpoint supports asynchronous settlement. The existing CSV settlement upload remains synchronous. See [design-pattern implementation](Docs/design/pattern-implementation.md) for the code mapping and implementation caveats.
 
 ## Local startup
 
