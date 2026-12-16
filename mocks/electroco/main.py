@@ -1,28 +1,56 @@
 import asyncio
-from decimal import Decimal
+import hashlib
+import hmac
+import os
+import time
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 app = FastAPI(
     title="ElectroCo Mock API",
     description="Mock server simulating ElectroCo electricity billing services",
-    version="1.1.0",
+    version="2.0.0",
 )
+
+SECRET = os.getenv("ELECTROCO_HMAC_SECRET", "local-dev-electroco-secret").encode()
+MAX_CLOCK_SKEW_SECONDS = 300
+
+
+async def verify_signature(
+    request: Request,
+    timestamp: str = Header(default="", alias="X-Timestamp"),
+    signature: str = Header(default="", alias="X-Signature"),
+):
+    message = b"\n".join(
+        [
+            request.method.encode(),
+            request.scope["raw_path"].split(b"?")[0],
+            timestamp.encode(),
+            await request.body(),
+        ]
+    )
+    expected = hmac.new(SECRET, message, hashlib.sha256).hexdigest()
+    fresh = timestamp.isdigit() and abs(time.time() - int(timestamp)) <= MAX_CLOCK_SKEW_SECONDS
+    if not fresh or not hmac.compare_digest(expected.encode(), signature.encode()):
+        raise HTTPException(status_code=401, detail="Invalid request signature")
+
+
+SIGNED = [Depends(verify_signature)]
 
 
 # Simulated bills
 BILLS = {
     "100001": {
-        "amount_due": Decimal("450.00"),
+        "amountDuePiasters": 45000,
         "currency": "EGP",
-        "status": "UNPAID",
+        "billStatus": "UNPAID",
     },
     "100002": {
-        "amount_due": Decimal("275.50"),
+        "amountDuePiasters": 27550,
         "currency": "EGP",
-        "status": "UNPAID",
+        "billStatus": "UNPAID",
     },
 }
 
@@ -33,32 +61,32 @@ PAYMENTS: dict[str, dict] = {}
 
 
 class BillInquiryResponse(BaseModel):
-    meter_number: str
-    amount_due: Decimal
+    meterId: str
+    amountDuePiasters: int
     currency: str
-    status: str
+    billStatus: str
 
 
 class PaymentRequest(BaseModel):
-    meter_number: str = Field(min_length=1)
-    amount: Decimal = Field(gt=0)
-    payment_reference: str = Field(min_length=1)
+    meterId: str = Field(min_length=1)
+    amountPiasters: int = Field(gt=0, strict=True)
+    transactionRef: str = Field(min_length=1)
 
 
 class PaymentResponse(BaseModel):
-    meter_number: str
-    payment_reference: str
-    amount: Decimal
+    meterId: str
+    transactionRef: str
+    amountPiasters: int
     currency: str
-    status: Literal["CONFIRMED"]
+    state: Literal["CONFIRMED"]
     message: str
-    provider_reference: str | None = None
+    providerRef: str | None = None
 
 
 class PaymentStatusResponse(BaseModel):
-    payment_reference: str
-    provider_reference: str
-    status: Literal["CONFIRMED"]
+    transactionRef: str
+    providerRef: str
+    state: Literal["CONFIRMED"]
     message: str
 
 
@@ -69,7 +97,8 @@ def health_check():
 
 # Bill Inquiry
 @app.get(
-    "/api/v1/bills/{meter_number}",
+    "/api/v2/bills/{meter_number}",
+    dependencies=SIGNED,
     response_model=BillInquiryResponse,
 )
 def get_bill(meter_number: str):
@@ -82,14 +111,15 @@ def get_bill(meter_number: str):
         )
 
     return {
-        "meter_number": meter_number,
+        "meterId": meter_number,
         **bill,
     }
 
 
 # Payment Status Inquiry
 @app.get(
-    "/api/v1/payments/{payment_reference}/status",
+    "/api/v2/payments/{payment_reference}/status",
+    dependencies=SIGNED,
     response_model=PaymentStatusResponse,
 )
 def get_payment_status(payment_reference: str):
@@ -102,16 +132,17 @@ def get_payment_status(payment_reference: str):
         )
 
     return {
-        "payment_reference": payment_reference,
-        "provider_reference": payment["provider_reference"],
-        "status": payment["status"],
+        "transactionRef": payment_reference,
+        "providerRef": payment["providerRef"],
+        "state": payment["state"],
         "message": payment["message"],
     }
 
 
 # Payment Submission
 @app.post(
-    "/api/v1/payments",
+    "/api/v2/payments",
+    dependencies=SIGNED,
     response_model=PaymentResponse,
 )
 async def pay_bill(
@@ -129,29 +160,21 @@ async def pay_bill(
 
     # Idempotency at the mock biller level:
     # A repeated reference must not charge the bill again.
-    existing_payment = PAYMENTS.get(payment.payment_reference)
+    existing = PAYMENTS.get(payment.transactionRef)
 
-    if existing_payment:
+    if existing:
         if (
-            existing_payment["meter_number"] != payment.meter_number
-            or existing_payment["amount"] != payment.amount
+            existing["meterId"] != payment.meterId
+            or existing["amountPiasters"] != payment.amountPiasters
         ):
             raise HTTPException(
                 status_code=409,
                 detail="Payment reference already used with different data",
             )
 
-        return {
-            "meter_number": existing_payment["meter_number"],
-            "payment_reference": payment.payment_reference,
-            "amount": existing_payment["amount"],
-            "currency": existing_payment["currency"],
-            "status": existing_payment["status"],
-            "message": existing_payment["message"],
-            "provider_reference": existing_payment["provider_reference"],
-        }
+        return existing
 
-    bill = BILLS.get(payment.meter_number)
+    bill = BILLS.get(payment.meterId)
 
     if bill is None:
         raise HTTPException(
@@ -159,13 +182,13 @@ async def pay_bill(
             detail="Bill not found",
         )
 
-    if bill["status"] == "PAID":
+    if bill["billStatus"] == "PAID":
         raise HTTPException(
             status_code=409,
             detail="Bill has already been paid",
         )
 
-    if payment.amount != bill["amount_due"]:
+    if payment.amountPiasters != bill["amountDuePiasters"]:
         raise HTTPException(
             status_code=422,
             detail="Payment amount does not match the bill amount",
@@ -173,31 +196,22 @@ async def pay_bill(
 
     # Process payment and save its result BEFORE simulating the timeout.
     # This allows the client to query the result even if the HTTP request times out.
-    provider_reference = f"ELECTRO-{payment.payment_reference}"
-
     payment_record = {
-        "meter_number": payment.meter_number,
-        "amount": payment.amount,
+        "meterId": payment.meterId,
+        "transactionRef": payment.transactionRef,
+        "amountPiasters": payment.amountPiasters,
         "currency": bill["currency"],
-        "status": "CONFIRMED",
+        "state": "CONFIRMED",
         "message": "Payment confirmed successfully",
-        "provider_reference": provider_reference,
+        "providerRef": f"ELECTRO-{payment.transactionRef}",
     }
 
-    PAYMENTS[payment.payment_reference] = payment_record
-    bill["status"] = "PAID"
+    PAYMENTS[payment.transactionRef] = payment_record
+    bill["billStatus"] = "PAID"
 
     # Simulate a delayed response (12 seconds).
     # The client timeout is 10 seconds, but the payment is already recorded.
     if mock_scenario == "timeout":
         await asyncio.sleep(12)
 
-    return {
-        "meter_number": payment_record["meter_number"],
-        "payment_reference": payment.payment_reference,
-        "amount": payment_record["amount"],
-        "currency": payment_record["currency"],
-        "status": payment_record["status"],
-        "message": payment_record["message"],
-        "provider_reference": payment_record["provider_reference"],
-    }
+    return payment_record

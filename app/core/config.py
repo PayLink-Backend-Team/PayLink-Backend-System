@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     AQUACO_BASE_URL: str = "http://aquaco:8000"
     TOPUPNET_BASE_URL: str = "http://topupnet:8000"
 
+    # Shared with the ElectroCo mock. The default is for local development only.
+    ELECTROCO_HMAC_SECRET: str = "local-dev-electroco-secret"
+
     # Biller HTTP Configuration
     BILLER_HTTP_TIMEOUT_SECONDS: float = 10.0
 

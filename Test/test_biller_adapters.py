@@ -55,7 +55,7 @@ def test_network_problems_are_unknown(monkeypatch, code, error):
 @pytest.mark.parametrize(
     "code, response, expected",
     [
-        ("ELECTROCO", httpx.Response(200, json={"status": "CONFIRMED"}), "CONFIRMED"),
+        ("ELECTROCO", httpx.Response(200, json={"state": "CONFIRMED"}), "CONFIRMED"),
         ("ELECTROCO", httpx.Response(200, text="not json"), "UNKNOWN"),
         ("ELECTROCO", httpx.Response(422), "FAILED"),
         ("ELECTROCO", httpx.Response(503), "UNKNOWN"),
@@ -76,7 +76,7 @@ def test_response_mapping(monkeypatch, code, response, expected):
 
 
 def test_electroco_inquiry(monkeypatch):
-    body = {"amount_due": "450.00", "currency": "EGP", "status": "UNPAID"}
+    body = {"amountDuePiasters": 45000, "currency": "EGP", "billStatus": "UNPAID"}
     _answer(monkeypatch, lambda _request: httpx.Response(200, json=body))
     adapter = BillerAdapterFactory.create("ELECTROCO")
     assert asyncio.run(adapter.inquire_bill("100001")).amount_due == Decimal("450.00")

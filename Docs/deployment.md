@@ -12,6 +12,8 @@ docker compose up --build
 
 The stack contains FastAPI, SQL Server, the one-shot database initializer, RabbitMQ, the event worker, the notification worker, the reconciliation worker, ElectroCo, AquaCo, TopUpNet, and the TopUpNet callback receiver. The notification and reconciliation workers are added by `docker-compose.override.yml`, which Docker Compose loads automatically. API and workers use the internal `sqlserver` hostname for SQL Server; broker consumers connect to `rabbitmq`. Mocks are addressable by their Compose service names on the internal network.
 
+ElectroCo requests are signed with `ELECTROCO_HMAC_SECRET`, which the API, the reconciliation worker and the ElectroCo mock must share. Compose falls back to a local development value; set your own in `.env` for any other environment.
+
 ## Health and verification
 
 ```powershell
@@ -74,6 +76,6 @@ The persistent volumes are retained during this process. Alembic schema changes 
 - The TopUpNet callback endpoint validates the payment, biller, amount, and duplicate callback reference, but it does not currently authenticate the callback with a provider signature or shared-secret check. Do not expose it as a production webhook until the provider authentication contract is agreed and implemented.
 - CI uses SQLite for the application test suite by default and a temporary RabbitMQ service for broker tests. This does not prove that the full stack starts correctly against SQL Server on the deployment runner; verify the complete Compose deployment and inspect `db-init` logs after merge.
 - Confirm authentication and role-based authorization against the complete Phase 2 assignment brief before treating protected operations as production-ready.
-- The ElectroCo API v2 implementation is on the separate `feature/electroco-v2` branch and is not included in this event-worker branch. Its API contract was developed against the project's mock and must be checked against the instructor/vendor contract before integration.
+- The ElectroCo API v2 contract was developed against the project's mock ([details](electroco-v2.md)) and must be checked against the instructor or vendor contract.
 
 The Phase 2 assignment brief sections 3.4, 4.2, and 4.6 were not included in this repository. `PayLink_Phase1_Report.pdf` is a Phase 1 report, so those exact sections cannot be verified from the checked-in materials. The team should provide the Phase 2 brief and verify the remaining requirements against it.
