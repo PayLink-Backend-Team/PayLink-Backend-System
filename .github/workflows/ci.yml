@@ -99,6 +99,76 @@ jobs:
           docker build --tag paylink-topupnet-callback:ci --file mocks/topupnet/callback_receiver.Dockerfile ./mocks/topupnet
           docker build --tag paylink-db-init:ci --file scripts/Dockerfile.init-db .
 
+      - name: Integration-test SQL Server database initialization
+        shell: bash
+        env:
+          MSSQL_SA_PASSWORD: CiOnly_PayLink_123!
+          RABBITMQ_USER: ci_paylink
+          RABBITMQ_PASSWORD: CiOnly_Rabbit_123!
+        run: |
+          set -Eeuo pipefail
+
+          # Use an isolated Compose project so this test cannot touch any
+          # deployment machine's containers or persistent volumes.
+          project="paylink-dbinit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          compose=(docker compose --project-name "$project" --file docker-compose.yml)
+
+          cleanup() {
+            local exit_code=$?
+            if [ "$exit_code" -ne 0 ]; then
+              echo "::group::SQL Server database initialization diagnostics"
+              "${compose[@]}" ps || true
+              "${compose[@]}" logs --no-color sqlserver db-init || true
+              echo "::endgroup::"
+            fi
+            "${compose[@]}" down --volumes --remove-orphans || true
+            exit "$exit_code"
+          }
+          trap cleanup EXIT
+
+          echo "Starting an isolated SQL Server instance..."
+          "${compose[@]}" up --detach sqlserver
+          sqlserver_id=$("${compose[@]}" ps --quiet sqlserver)
+          if [ -z "$sqlserver_id" ]; then
+            echo "SQL Server container was not created."
+            exit 1
+          fi
+
+          echo "Waiting for SQL Server health check..."
+          sqlserver_health=""
+          for attempt in {1..48}; do
+            sqlserver_health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$sqlserver_id" 2>/dev/null || true)
+            echo "SQL Server state: ${sqlserver_health:-unknown} (attempt $attempt/48)"
+            if [ "$sqlserver_health" = "healthy" ]; then
+              break
+            fi
+            if [ "$sqlserver_health" = "unhealthy" ]; then
+              echo "SQL Server reported unhealthy."
+              exit 1
+            fi
+            sleep 5
+          done
+
+          if [ "$sqlserver_health" != "healthy" ]; then
+            echo "SQL Server did not become healthy within 4 minutes."
+            exit 1
+          fi
+
+          echo "Running db-init against the real SQL Server container..."
+          "${compose[@]}" run --rm --no-deps db-init
+
+          echo "Running db-init a second time to verify idempotency..."
+          "${compose[@]}" run --rm --no-deps db-init
+
+          echo "Verifying paylink_db exists in SQL Server..."
+          "${compose[@]}" exec --no-TTY sqlserver \
+            /opt/mssql-tools18/bin/sqlcmd \
+            -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
+            -b -V 11 -r 1 \
+            -Q "SET NOCOUNT ON; IF DB_ID(N'paylink_db') IS NULL THROW 51000, 'paylink_db was not created', 1; SELECT DB_ID(N'paylink_db') AS database_id;"
+
+          echo "SQL Server database initialization integration test passed."
+
   # JOB 2: DEPLOY PAYLINK LOCALLY
   deploy:
 
