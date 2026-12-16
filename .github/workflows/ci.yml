@@ -195,74 +195,82 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # STEP 2: DEPLOY ALL SERVICES
-      - name: Deploy with Docker Compose
+      # STEP 2: BUILD AND DEPLOY ALL SERVICES
+      - name: Build and deploy with Docker Compose
+        shell: powershell
         run: |
-          # Build images and start/update all eight services.
-          # -d keeps containers running in the background.
-          # --build rebuilds images using the latest code.
-          # --remove-orphans removes obsolete Compose containers.
-          docker compose up -d --build --remove-orphans
+          # Refresh base images while building all application images.
+          docker compose build --pull
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+          # Start/update services only after every image has built successfully.
+          docker compose up -d --no-build --remove-orphans
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
 
       # STEP 3: WAIT FOR ALL SERVICES TO BECOME HEALTHY
       - name: Check all service health statuses
+        shell: powershell
         run: |
           # These names match docker-compose.yml exactly.
-          services=(
-            api
-            sqlserver
-            electroco
-            aquaco
-            topupnet
-            topupnet-callback-receiver
-            rabbitmq
-            event-worker
+          $services = @(
+            "api",
+            "sqlserver",
+            "electroco",
+            "aquaco",
+            "topupnet",
+            "topupnet-callback-receiver",
+            "rabbitmq",
+            "event-worker"
           )
 
           # Check every 5 seconds, for a maximum of 3 minutes.
-          for attempt in {1..36}; do
+          for ($attempt = 1; $attempt -le 36; $attempt++) {
+            $allHealthy = $true
 
-            all_healthy=true
-
-            for service in "${services[@]}"; do
-
+            foreach ($service in $services) {
               # Get the container ID for this Compose service.
-              container_id=$(docker compose ps -q "$service")
-
-              if [ -z "$container_id" ]; then
-                echo "$service: container not found"
-                all_healthy=false
+              $containerIds = docker compose ps -q $service
+              if ($LASTEXITCODE -ne 0 -or -not $containerIds) {
+                Write-Host "${service}: container not found"
+                $allHealthy = $false
                 continue
-              fi
+              }
+
+              $containerId = ($containerIds | Select-Object -First 1).Trim()
 
               # Read the Docker health-check status.
-              status=$(docker inspect \
-                --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-                "$container_id" 2>/dev/null || echo "missing")
+              $statusOutput = docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' $containerId
+              if ($LASTEXITCODE -ne 0) {
+                $status = "missing"
+              }
+              else {
+                $status = "$statusOutput".Trim()
+              }
 
-              echo "$service: $status"
+              Write-Host "${service}: $status"
 
               # A service must report healthy.
-              if [ "$status" != "healthy" ]; then
-                all_healthy=false
-              fi
+              if ($status -ne "healthy") {
+                $allHealthy = $false
+              }
+            }
 
-            done
-
-            # Finish successfully only when all eight are healthy.
-            if [ "$all_healthy" = true ]; then
-              echo "All PayLink services are healthy!"
+            # Finish successfully only when all eight long-running services are healthy.
+            if ($allHealthy) {
+              Write-Host "All PayLink services are healthy!"
               exit 0
-            fi
+            }
 
-            echo "Waiting for services... attempt $attempt/36"
-            sleep 5
-
-          done
+            Write-Host "Waiting for services... attempt $attempt/36"
+            Start-Sleep -Seconds 5
+          }
 
           # Print logs to help diagnose deployment problems.
           docker compose ps
           docker compose logs --no-color
 
-          echo "Deployment health checks failed!"
-          exit 1
+          throw "Deployment health checks failed!"
