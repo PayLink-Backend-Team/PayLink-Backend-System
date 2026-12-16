@@ -99,6 +99,76 @@ jobs:
           docker build --tag paylink-topupnet-callback:ci --file mocks/topupnet/callback_receiver.Dockerfile ./mocks/topupnet
           docker build --tag paylink-db-init:ci --file scripts/Dockerfile.init-db .
 
+      - name: Integration-test SQL Server database initialization
+        shell: bash
+        env:
+          MSSQL_SA_PASSWORD: CiOnly_PayLink_123!
+          RABBITMQ_USER: ci_paylink
+          RABBITMQ_PASSWORD: CiOnly_Rabbit_123!
+        run: |
+          set -Eeuo pipefail
+
+          # Use an isolated Compose project so this test cannot touch any
+          # deployment machine's containers or persistent volumes.
+          project="paylink-dbinit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          compose=(docker compose --project-name "$project" --file docker-compose.yml)
+
+          cleanup() {
+            local exit_code=$?
+            if [ "$exit_code" -ne 0 ]; then
+              echo "::group::SQL Server database initialization diagnostics"
+              "${compose[@]}" ps || true
+              "${compose[@]}" logs --no-color sqlserver db-init || true
+              echo "::endgroup::"
+            fi
+            "${compose[@]}" down --volumes --remove-orphans || true
+            exit "$exit_code"
+          }
+          trap cleanup EXIT
+
+          echo "Starting an isolated SQL Server instance..."
+          "${compose[@]}" up --detach sqlserver
+          sqlserver_id=$("${compose[@]}" ps --quiet sqlserver)
+          if [ -z "$sqlserver_id" ]; then
+            echo "SQL Server container was not created."
+            exit 1
+          fi
+
+          echo "Waiting for SQL Server health check..."
+          sqlserver_health=""
+          for attempt in {1..48}; do
+            sqlserver_health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$sqlserver_id" 2>/dev/null || true)
+            echo "SQL Server state: ${sqlserver_health:-unknown} (attempt $attempt/48)"
+            if [ "$sqlserver_health" = "healthy" ]; then
+              break
+            fi
+            if [ "$sqlserver_health" = "unhealthy" ]; then
+              echo "SQL Server reported unhealthy."
+              exit 1
+            fi
+            sleep 5
+          done
+
+          if [ "$sqlserver_health" != "healthy" ]; then
+            echo "SQL Server did not become healthy within 4 minutes."
+            exit 1
+          fi
+
+          echo "Running db-init against the real SQL Server container..."
+          "${compose[@]}" run --rm --no-deps db-init
+
+          echo "Running db-init a second time to verify idempotency..."
+          "${compose[@]}" run --rm --no-deps db-init
+
+          echo "Verifying paylink_db exists in SQL Server..."
+          "${compose[@]}" exec --no-TTY sqlserver \
+            /opt/mssql-tools18/bin/sqlcmd \
+            -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
+            -b -V 11 -r 1 \
+            -Q "SET NOCOUNT ON; IF DB_ID(N'paylink_db') IS NULL THROW 51000, 'paylink_db was not created', 1; SELECT DB_ID(N'paylink_db') AS database_id;"
+
+          echo "SQL Server database initialization integration test passed."
+
   # JOB 2: DEPLOY PAYLINK LOCALLY
   deploy:
 
@@ -125,74 +195,82 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # STEP 2: DEPLOY ALL SERVICES
-      - name: Deploy with Docker Compose
+      # STEP 2: BUILD AND DEPLOY ALL SERVICES
+      - name: Build and deploy with Docker Compose
+        shell: powershell
         run: |
-          # Build images and start/update all eight services.
-          # -d keeps containers running in the background.
-          # --build rebuilds images using the latest code.
-          # --remove-orphans removes obsolete Compose containers.
-          docker compose up -d --build --remove-orphans
+          # Refresh base images while building all application images.
+          docker compose build --pull
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+          # Start/update services only after every image has built successfully.
+          docker compose up -d --no-build --remove-orphans
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
 
       # STEP 3: WAIT FOR ALL SERVICES TO BECOME HEALTHY
       - name: Check all service health statuses
+        shell: powershell
         run: |
           # These names match docker-compose.yml exactly.
-          services=(
-            api
-            sqlserver
-            electroco
-            aquaco
-            topupnet
-            topupnet-callback-receiver
-            rabbitmq
-            event-worker
+          $services = @(
+            "api",
+            "sqlserver",
+            "electroco",
+            "aquaco",
+            "topupnet",
+            "topupnet-callback-receiver",
+            "rabbitmq",
+            "event-worker"
           )
 
           # Check every 5 seconds, for a maximum of 3 minutes.
-          for attempt in {1..36}; do
+          for ($attempt = 1; $attempt -le 36; $attempt++) {
+            $allHealthy = $true
 
-            all_healthy=true
-
-            for service in "${services[@]}"; do
-
+            foreach ($service in $services) {
               # Get the container ID for this Compose service.
-              container_id=$(docker compose ps -q "$service")
-
-              if [ -z "$container_id" ]; then
-                echo "$service: container not found"
-                all_healthy=false
+              $containerIds = docker compose ps -q $service
+              if ($LASTEXITCODE -ne 0 -or -not $containerIds) {
+                Write-Host "${service}: container not found"
+                $allHealthy = $false
                 continue
-              fi
+              }
+
+              $containerId = ($containerIds | Select-Object -First 1).Trim()
 
               # Read the Docker health-check status.
-              status=$(docker inspect \
-                --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-                "$container_id" 2>/dev/null || echo "missing")
+              $statusOutput = docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' $containerId
+              if ($LASTEXITCODE -ne 0) {
+                $status = "missing"
+              }
+              else {
+                $status = "$statusOutput".Trim()
+              }
 
-              echo "$service: $status"
+              Write-Host "${service}: $status"
 
               # A service must report healthy.
-              if [ "$status" != "healthy" ]; then
-                all_healthy=false
-              fi
+              if ($status -ne "healthy") {
+                $allHealthy = $false
+              }
+            }
 
-            done
-
-            # Finish successfully only when all eight are healthy.
-            if [ "$all_healthy" = true ]; then
-              echo "All PayLink services are healthy!"
+            # Finish successfully only when all eight long-running services are healthy.
+            if ($allHealthy) {
+              Write-Host "All PayLink services are healthy!"
               exit 0
-            fi
+            }
 
-            echo "Waiting for services... attempt $attempt/36"
-            sleep 5
-
-          done
+            Write-Host "Waiting for services... attempt $attempt/36"
+            Start-Sleep -Seconds 5
+          }
 
           # Print logs to help diagnose deployment problems.
           docker compose ps
           docker compose logs --no-color
 
-          echo "Deployment health checks failed!"
-          exit 1
+          throw "Deployment health checks failed!"
