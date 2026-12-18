@@ -1,60 +1,218 @@
 # PayLink Backend
 
-PayLink is a FastAPI modular monolith backed by SQL Server. The API handles account, wallet, biller catalog, payment, support, and CSV settlement reconciliation requests. ElectroCo, AquaCo, and TopUpNet are local mock services. RabbitMQ and an event worker provide durable asynchronous processing around the existing payment flow.
+![PayLink Banner](banner.png)
 
-## Architecture and events
+<p align="center">
+  **A Digital Wallet & Bill Payment System**
+  <br />
+  A Python backend that allows customers to manage digital wallets and pay bills through multiple billers.
+</p>
 
-Payment state changes and their outbox events are committed in the same SQL transaction. The Observer-based event subject delegates outbox persistence to `OutboxEventObserver`; the outbox publisher then sends confirmed records to the durable RabbitMQ topic exchange `paylink.events`.
+---
 
-The event worker publishes outbox records and consumes the `paylink.notifications` queue. For `payment.completed` and `payment.failed`, it creates idempotent `PENDING` SMS and PUSH records in SQL Server. A separate notification worker polls those records and applies one initial delivery attempt plus up to three retries. The current `LoggingProvider` is a local stand-in that writes to application logs; it is not a live SMS or push gateway. Set `NOTIFICATION_DOWN_CHANNELS=SMS` to simulate an SMS outage, and `NOTIFICATION_RETRY_SECONDS` to change the polling interval (default: 30 seconds).
+## 📌 About the Project
 
-The reconciliation worker consumes `payment.unknown` events and queries the existing biller payment status. It performs an immediate inquiry followed by retries after 1, 5, and 15 minutes. It never resubmits an uncertain payment; customer funds remain held until a definitive result is received. The `RetryPaymentCommand` encapsulates that status inquiry.
+PayLink is a digital wallet and bill payment backend inspired by platforms like Fawry and Vodafone Cash.
 
-The payment orchestrator calls the selected biller adapter, and the TopUpNet callback endpoint supports asynchronous settlement. The existing CSV settlement upload remains synchronous. See [design-pattern implementation](Docs/design/pattern-implementation.md) for the code mapping and implementation caveats.
+It allows customers to:
+- Create accounts and manage wallets.
+- Top up their balances.
+- Pay electricity, water, and mobile bills.
+- Track transactions and payment status.
+- Receive payment notifications.
 
-## Local startup
+The system uses a modular monolith architecture with asynchronous background processing.
 
-Install Docker Desktop with Compose v2. Copy `.env.example` to `.env`, then set strong local values for `MSSQL_SA_PASSWORD` and `RABBITMQ_PASSWORD` (and choose a local `RABBITMQ_USER`). Do not commit `.env` or use production credentials locally.
+## 🛠️ Tech Stack
 
-```powershell
-Copy-Item .env.example .env
-# Edit .env and set the three local credentials above.
-docker compose up --build
+| Category | Technologies |
+|---|---|
+| Backend | Python, FastAPI |
+| Database | Microsoft SQL Server, SQLAlchemy |
+| Message Broker | RabbitMQ |
+| Background Jobs | Python Workers |
+| Billers | ElectroCo, AquaCo, TopUpNet |
+| Deployment | Docker, Docker Compose |
+| Testing | Pytest, Pytest-Cov |
+| Code Quality | Ruff |
+| CI/CD | GitHub Actions |
+
+## 🏗️ Architecture Overview
+
+PayLink consists of one main API, a database, background workers, a message broker, and three mock biller services.
+
+```mermaid
+flowchart TD
+    Client --> API[FastAPI Application]
+    API --> DB[(SQL Server)]
+    API --> Billers[Mock Biller Services]
+    API --> Outbox[SQL Outbox]
+    Outbox --> Worker[Event Worker]
+    Worker --> MQ[RabbitMQ]
+    MQ --> Notification[Notification Worker]
+    MQ --> Reconciliation[Reconciliation Worker]
 ```
 
-The stack includes the API, SQL Server, database initializer, RabbitMQ, event worker, all three mock billers, and the TopUpNet callback test receiver. API docs are at <http://localhost:8000/docs>, API health at <http://localhost:8000/health>, and RabbitMQ management at <http://localhost:15672>.
+## 🚀 Getting Started
 
-## Health and service checks
+### Prerequisites
 
-```powershell
+- Docker Desktop
+- Docker Compose V2
+
+### Run the Project
+
+**1. Create your environment file:**
+
+```bash
+cp .env.example .env
+```
+
+Set your `MSSQL_SA_PASSWORD` in the `.env` file before continuing.
+
+**2. Start the complete system:**
+
+```bash
+docker compose up --build -d
+```
+
+That's it! Docker Compose starts the API, database, RabbitMQ, workers, and mock billers.
+
+### Verify the Deployment
+
+Open the following URLs:
+
+| Service | URL |
+|---|---|
+| API Documentation | http://localhost:8000/docs |
+| API Health Check | http://localhost:8000/health |
+
+Check running containers:
+
+```bash
 docker compose ps
-Invoke-RestMethod http://localhost:8000/health
-docker compose logs --tail 100 api event-worker rabbitmq
 ```
 
-Compose waits for SQL Server and RabbitMQ health checks, database initialization, and API migrations before starting the worker. SQL Server data persists in `sqlserver_data`; RabbitMQ data persists in `rabbitmq_data`. `/health` checks API process health; inspect Compose health for SQL Server and RabbitMQ separately. Mocks have individual HTTP health checks.
+## 💳 Payment Flow
 
-## CI and tests
+1. Customer submits a payment request.
+2. PayLink validates the request and checks the limits.
+3. The system calculates fees and reserves the required funds.
+4. The payment is sent to the selected biller.
+5. The system processes the biller's response.
+6. The wallet and payment status are updated.
+7. Events are published for background processing.
 
-GitHub Actions runs on every push and pull request. It starts a temporary RabbitMQ service, lints the application, workers, migrations, and tests, runs the full pytest suite including a real outbox-to-broker-to-worker integration test with domain line coverage enforced at 70%, reports and uploads coverage, validates Compose configuration, and builds the API/worker and mock images. On main, a self-hosted runner then deploys the stack with Docker Compose and checks service health.
+**Payment states:**
 
-```powershell
-python -m pip install -r requirements.txt
-python -m ruff check app alembic Test
-python -m pytest -v --cov=app.modules.accounts_wallet.service --cov=app.modules.fees_commissions --cov=app.modules.fraud_checks --cov=app.modules.payment_processing.service --cov=app.modules.payment_processing.state_machine --cov=app.modules.reconciliation.service --cov-fail-under=70 --cov-report=term-missing --cov-report=xml --cov-report=html Test
+`Initiated → FundsHeld → SentToBiller → Completed / Failed / Unknown`
+
+> ⚠️ An `Unknown` payment is not automatically refunded. Funds remain held until the biller's result is confirmed.
+
+## 🧩 Supported Billers
+
+| Biller | Service | Integration |
+|---|---|---|
+| ElectroCo | Electricity | REST / JSON |
+| AquaCo | Water | SOAP / XML |
+| TopUpNet | Mobile Top-up | REST / JSON + Callbacks |
+
+ElectroCo also supports its updated API v2 integration with request signing and amount conversion.
+
+## 🧪 Testing & Code Quality
+
+Run the test suite:
+
+```bash
+pytest Test/ -v
 ```
 
-Tests use SQLite by default. To run SQL Server integration tests, set `TEST_DATABASE_URL` to a dedicated test database; the fixtures refuse a database whose name does not contain `test`.
+Run tests with coverage:
 
-## Rollback
-
-Use `git log --oneline` to find the previous working commit, then check it out and rebuild:
-
-```powershell
-git switch --detach <PREVIOUS_COMMIT>
-docker compose up --build -d --remove-orphans
-docker compose ps
-Invoke-RestMethod http://localhost:8000/health
+```bash
+pytest Test/ --cov=app --cov-report=term-missing
 ```
 
-The normal rollback retains both data volumes. Application rollback does not reverse database migrations. Back up SQL Server before schema changes and restore a compatible backup if the previous application version cannot use the migrated schema. `docker compose down --volumes` deletes persistent local data and is not a rollback command. See [deployment and rollback](Docs/deployment.md).
+Run the linter:
+
+```bash
+ruff check app Test
+```
+
+The CI pipeline runs linting, tests, coverage checks, and Docker image builds.
+
+**Coverage target:** At least 70% on domain logic.
+
+## 📚 Documentation
+
+Explore the project documentation for more details.
+
+| Document | Description |
+|---|---|
+| [Requirements](Docs/Requirements.md) | Functional and non-functional requirements |
+| [Deployment Guide](Docs/deployment.md) | Local deployment, services, health checks, and rollback |
+| [Deployment Comparison](Docs/deployment-comparison.pdf) | Local deployment vs. cloud options |
+| [Quality Analysis](Docs/quality-analysis.md) | Performance, reliability, and known limitations |
+| [Prompt Log](Docs/prompt-log.md) | AI prompts, suggestions, and evaluation |
+| [Pattern Implementation](Docs/design/pattern-implementation.md) | Design patterns and their implementation |
+| [Database ERD](Docs/design/database-erd.mmd) | Database structure and relationships |
+| [Domain Class Diagram](Docs/design/domain-class.mmd) | Domain classes and relationships |
+| [Payment State Diagram](Docs/design/payment-state.mmd) | Payment lifecycle and state transitions |
+| [Pay Bill Sequence](Docs/design/sequence-pay-bill.mmd) | Successful payment sequence |
+| [Refund Sequence](Docs/design/sequence-refund.mmd) | Failed payment and refund sequence |
+| [Use Case Diagram](Docs/design/use-case.mmd) | System actors and use cases |
+| [ADR 001 - Biller Integration](Docs/adr/ADR-001-biller-integration-architecture.md) | Biller integration decisions |
+| [ADR 002 - Event-Driven Architecture](Docs/adr/ADR-002-event-driven-architecture.md) | Event processing decisions |
+| [ADR 003 - Reconciliation](Docs/adr/ADR-003-payment-reconciliation-and-reliability.md) | Payment reliability decisions |
+| [ADR 004 - Architecture Style](Docs/adr/ADR-004-architecture-style.md) | Architecture selection |
+| [ADR 005 - Data Ownership](Docs/adr/ADR-005-data-ownership.md) | Module and database ownership |
+
+## 🔄 CI/CD Pipeline
+
+GitHub Actions automates the following steps:
+
+1. Install dependencies.
+2. Run Ruff checks.
+3. Run automated tests.
+4. Generate coverage reports.
+5. Build Docker images.
+6. Deploy locally when the deployment conditions are met.
+7. Run health checks.
+
+See the [Deployment Guide](Docs/deployment.md) for deployment and rollback instructions.
+
+## 📁 Project Structure
+
+```text
+PayLink-Backend-System/
+│
+├── app/
+│   ├── core/
+│   ├── models/
+│   ├── modules/
+│   └── workers/
+│
+├── mocks/
+│   ├── electroco/
+│   ├── aquaco/
+│   └── topupnet/
+│
+├── Test/
+├── Docs/
+│   ├── adr/
+│   └── design/
+│
+├── scripts/
+├── .github/
+│   └── workflows/
+│
+├── Dockerfile
+├── docker-compose.yml
+├── docker-compose.override.yml
+├── cli.py
+├── requirements.txt
+└── README.md
+
+---
+
+**Built with Python, FastAPI, Docker, and RabbitMQ.**
