@@ -70,12 +70,3 @@ python -m pytest -v --cov=app.modules.accounts_wallet.service --cov=app.modules.
 
 The persistent volumes are retained during this process. Alembic schema changes are not automatically reversed when application code is rolled back. Back up SQL Server before upgrading and restore a compatible backup if required. Broker state also persists in `rabbitmq_data`; remove it only when intentionally discarding queued messages.
 
-## Remaining implementation and verification limits
-
-- `LoggingProvider` is a local logging stand-in. Production SMS and push gateway integrations, provider credentials, and delivery receipts are not implemented.
-- The TopUpNet callback endpoint validates the payment, biller, amount, and duplicate callback reference, but it does not currently authenticate the callback with a provider signature or shared-secret check. Do not expose it as a production webhook until the provider authentication contract is agreed and implemented.
-- CI uses SQLite for the application test suite by default and a temporary RabbitMQ service for broker tests. This does not prove that the full stack starts correctly against SQL Server on the deployment runner; verify the complete Compose deployment and inspect `db-init` logs after merge.
-- Confirm authentication and role-based authorization against the complete Phase 2 assignment brief before treating protected operations as production-ready.
-- The ElectroCo API v2 contract was developed against the project's mock ([details](electroco-v2.md)) and must be checked against the instructor or vendor contract.
-
-The Phase 2 assignment brief sections 3.4, 4.2, and 4.6 were not included in this repository. `PayLink_Phase1_Report.pdf` is a Phase 1 report, so those exact sections cannot be verified from the checked-in materials. The team should provide the Phase 2 brief and verify the remaining requirements against it.
